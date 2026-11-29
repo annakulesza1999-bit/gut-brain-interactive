@@ -22,10 +22,8 @@ export default function TrainerDashboard() {
   const joinUrl = `${new URL('/',serverInfo.joinUrl).href}?code=${encodeURIComponent(sessionCode)}${inviteToken?'#invite='+encodeURIComponent(inviteToken):''}`;
   const remoteUrl = `${serverInfo.joinUrl}?role=remote&session=${sessionCode}`;
 
-  const copyLink = () => {
-    navigator.clipboard.writeText(joinUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const copyLink = async () => {
+    setCopied(false);try{await navigator.clipboard.writeText(joinUrl);setCopied(true);setTimeout(()=>setCopied(false),2000);}catch{setShowQr(true);}
   };
 
   return (
@@ -211,7 +209,7 @@ export default function TrainerDashboard() {
               </div>
               <div className="flex justify-between text-slate-400">
                 <span>Active Participants:</span>
-                <span className="text-emerald-400 font-mono font-bold">{participants.length} Ready</span>
+                <span className="text-emerald-400 font-mono font-bold">{participants.filter(p=>p.connected).length} connected</span>
               </div>
             </div>
           </div>

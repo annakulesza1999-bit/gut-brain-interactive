@@ -22,7 +22,7 @@ export default function ParticipantQuestionScreen() {
     currentQuestionIndex,
     totalQuestions,
     selectedOption,
-    isAnswerSubmitted,
+    isAnswerSubmitted,answerPending,connected,errorMessage,
     timeRemaining,
     timerDuration,activeDuration,
     submitAnswer,
@@ -122,7 +122,7 @@ export default function ParticipantQuestionScreen() {
         )}
 
         {currentQuestion.type==='brain'?<BrainInput key={currentQuestionIndex} question={currentQuestion}/> : currentQuestion.type==='research'?<ResearchInput key={currentQuestionIndex} question={currentQuestion}/> : currentQuestion.type==='simulation'?<SimulationInput key={currentQuestionIndex} question={currentQuestion}/> : ['pointmap','matching'].includes(currentQuestion.type)? <SpatialInput key={currentQuestionIndex} question={currentQuestion}/> : currentQuestion.type === 'text' ? <TextSlide question={currentQuestion}/> : currentQuestion.type === 'curve' ? <CurveInput key={currentQuestionIndex} question={currentQuestion}/> : currentQuestion.type === 'wordcloud' ? (
-          <WordCloudInput question={currentQuestion} />
+          <WordCloudInput key={currentQuestionIndex} question={currentQuestion} />
         ) : (
           <>
             {currentQuestion.type === 'sequence' && <div className="space-y-2 mb-4"><SequenceHeading question={currentQuestion}/><SequenceMedia artwork={currentQuestion.sequenceArtwork} media={currentQuestion.beforeMedia} preset={currentQuestion.beforePreset}/></div>}
@@ -144,7 +144,7 @@ export default function ParticipantQuestionScreen() {
                   <button
                     key={idx}
                     type="button"
-                    disabled={isAnswerSubmitted || sessionStatus === 'paused'}
+                    disabled={isAnswerSubmitted || answerPending || connected===false || sessionStatus === 'paused'}
                     onClick={() => submitAnswer(idx)}
                     style={{ touchAction: 'manipulation' }}
                     className={`relative w-full text-left p-4 sm:p-5 rounded-2xl border transition-all duration-150 flex items-center gap-3.5 sm:gap-4 ${
@@ -183,6 +183,8 @@ export default function ParticipantQuestionScreen() {
         )}
       </div>
 
+      {answerPending&&<p role="status" className="mt-3 text-sm">Submitting answer… waiting for server confirmation.</p>}
+      {errorMessage&&<p role="alert" className="mt-3 text-sm text-rose-700">{errorMessage}</p>}
       {/* Answer Submitted Sticky Feedback */}
       {isAnswerSubmitted && !['wordcloud','curve','text','pointmap','matching','simulation','research','brain'].includes(currentQuestion.type) && (
         <div className="gm-submitted-note mt-6 mb-4 p-4 rounded-2xl bg-emerald-950/60 border border-emerald-500/50 text-slate-100 flex items-center justify-center gap-2.5 animate-slide-up shadow-xl">

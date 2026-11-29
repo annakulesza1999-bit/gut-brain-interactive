@@ -4,21 +4,20 @@ import { useQuiz } from '../../context/QuizContext';
 import {openResponses,wordResponseLimit} from '../../activities.js';
 
 export default function WordCloudInput({ question }) {
-  const { submitWordCloud, isAnswerSubmitted } = useQuiz();
+  const { submitWordCloud, isAnswerSubmitted, connected } = useQuiz();
   const open=openResponses(question);
   const [word, setWord] = useState('');
   const [submittedWords, setSubmittedWords] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error,setError]=useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     const cleanWord = word.trim();
     if (!cleanWord || isSubmitting) return;
 
-    setIsSubmitting(true);
-    const ok=await submitWordCloud(cleanWord);
-    if(ok){setSubmittedWords(prev => [...prev, cleanWord]);setWord('');}
-    setIsSubmitting(false);
+    setIsSubmitting(true);setError('');
+    try{const ok=await submitWordCloud(cleanWord);if(ok){setSubmittedWords(prev=>[...prev,cleanWord]);setWord('');}else setError('Response not confirmed. Check your connection or ask the presenter if it appeared before trying again.');}catch{setError('Response not confirmed. Check your connection.');}finally{setIsSubmitting(false);}
   };
 
   return (
@@ -52,7 +51,8 @@ export default function WordCloudInput({ question }) {
               />
               <button
                 type="submit"
-                disabled={!word.trim() || isSubmitting}
+                aria-label="Submit response"
+                disabled={!word.trim() || isSubmitting || connected===false}
                 className="px-5 py-3 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 text-white rounded-xl font-bold flex items-center gap-2 transition-all shadow-lg active:scale-95"
               >
                 <Send className="w-4 h-4" />
@@ -62,6 +62,7 @@ export default function WordCloudInput({ question }) {
           </div>
         </form>
 
+        {error&&<p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
         {/* Submitted Words Pill List */}
         {submittedWords.length > 0 && (
           <div className="mt-6 pt-4 border-t border-slate-800/80">

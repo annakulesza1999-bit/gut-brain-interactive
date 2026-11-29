@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
-import {request} from 'node:http';
+import {request,createServer as createHttpServer} from 'node:http';
 import {io} from 'socket.io-client';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function freePort(){const s=createServer();s.listen(0,'127.0.0.1');await once(s,'listening');const p=s.address().port;await new Promise(r=>s.close(r));return p;}
@@ -27,8 +27,12 @@ test('production pilot fails closed and only admits authenticated sessions behin
  const info=await http('/api/info');assert.equal(info.status,200);assert.equal(JSON.parse(info.body).joinUrl,origin);assert.ok(info.headers['strict-transport-security']);assert.equal(info.headers['cache-control'],'no-store');
  assert.equal((await http('/api/reset',headers,'POST')).status,403);assert.equal((await http('/api/students')).status,403);assert.equal((await http('/api/questions')).status,403);
  assert.equal((await http('/')).status,200);
+ // A real HTTP forwarding proxy sets the canonical Host and TLS forwarding headers.
+ // Node's polling XHR implementation may restrict synthetic Host headers.
+ const proxy=createHttpServer((req,res)=>{const upstream=request(url+req.url,{method:req.method,headers:{...req.headers,...headers}},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res);});upstream.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});req.pipe(upstream);});
+ proxy.listen(0,'127.0.0.1');await once(proxy,'listening');const pollingUrl='http://127.0.0.1:'+proxy.address().port;t.after(()=>{proxy.closeAllConnections();proxy.close();});
  const sockets=[];t.after(()=>sockets.forEach(s=>s.disconnect()));
- async function connect(extra=headers,expected='connect',transports=['websocket']){const s=io(url,{forceNew:true,reconnection:false,autoConnect:false,transports,extraHeaders:extra,timeout:5000});sockets.push(s);const ready=once(s,expected);s.connect();await ready;return s;}
+ async function connect(extra=headers,expected='connect',transports=['websocket']){const target=transports[0]==='polling'?pollingUrl:url;const s=io(target,{forceNew:true,reconnection:false,autoConnect:false,transports,extraHeaders:extra,timeout:5000});sockets.push(s);await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('No '+expected+' using '+transports.join(','))),7000);s.once(expected,()=>{clearTimeout(timer);resolve();});if(expected==='connect')s.once('connect_error',e=>{clearTimeout(timer);reject(Error(transports.join(',')+': '+e.message+' '+String(e.description||'')));});s.connect();});if(expected==='connect')assert.equal(s.io.engine.transport.name,transports[0]);return s;}
  await connect({...headers,Origin:'https://evil.invalid'},'connect_error');await connect({...headers,'X-Forwarded-Proto':'http'},'connect_error');
  const presenter=await connect(),guest=await connect(),phones=await Promise.all(Array.from({length:30},(_,i)=>connect(headers,'connect',i%2===0?['polling']:['websocket'])));
  const ack=(s,event,data)=>s.timeout(8000).emitWithAck(event,data);

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { socket } from '../services/socket';
 import { soundFX } from '../services/soundEffects';
 import defaultQuestionsData from '../data/questions.json';
@@ -11,8 +11,9 @@ const localGet=key=>{try{return localStorage.getItem(key);}catch{return null;}};
 const localSet=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
 const localRemove=key=>{try{localStorage.removeItem(key);}catch{}};
 const tokenKey=(kind,code)=>'gm_session_'+kind+'_'+code;
-const readToken=(kind,code)=>{try{return sessionStorage.getItem(tokenKey(kind,code))||'';}catch{return '';}};
-const saveToken=(kind,code,value)=>{try{if(value)sessionStorage.setItem(tokenKey(kind,code),value);else sessionStorage.removeItem(tokenKey(kind,code));}catch{}};
+const memoryTokens=new Map();
+const readToken=(kind,code)=>{const key=tokenKey(kind,code);if(memoryTokens.has(key))return memoryTokens.get(key);try{return sessionStorage.getItem(key)||'';}catch{return '';}};
+const saveToken=(kind,code,value)=>{const key=tokenKey(kind,code);memoryTokens.set(key,value||'');try{if(value)sessionStorage.setItem(key,value);else sessionStorage.removeItem(key);}catch{}};
 
 
 export function QuizProvider({ children }) {
@@ -50,6 +51,9 @@ export function QuizProvider({ children }) {
   // Participant-specific state
   const [selectedOption, setSelectedOption] = useState(null);
   const [isAnswerSubmitted, setIsAnswerSubmitted] = useState(false);
+  const [answerPending,setAnswerPending]=useState(false);
+  const answerAttempt=useRef(null);
+  const clearAnswerAttempt=useCallback(()=>{answerAttempt.current=null;setAnswerPending(false);},[]);
   const [lastAnswerResult, setLastAnswerResult] = useState(null);
   const [questionStartTime, setQuestionStartTime] = useState(null);
   
@@ -99,10 +103,12 @@ export function QuizProvider({ children }) {
 
   // Sync Session on Connection & Reload
   const syncStateWithServer = useCallback(() => {
-    if (!sessionCode||!role) return;
+    if (!sessionCode||!role||!socket.connected) return;
 
-    socket.emit('get_session_state', { sessionCode, trainerToken:role==='trainer'?readToken('trainer',sessionCode):'',participantToken:role==='participant'?readToken('participant',sessionCode):'' }, (res) => {
+    socket.timeout(10000).emit('get_session_state', { sessionCode, trainerToken:role==='trainer'?readToken('trainer',sessionCode):'',participantToken:role==='participant'?readToken('participant',sessionCode):'' }, (err,res) => {
+      if(err){setErrorMessage('Could not synchronize the session. Check your internet connection and keep this tab open.');return;}
       if (res && res.success) {
+        setErrorMessage(null);clearAnswerAttempt();
         if(res.isTrainer)setInviteToken(res.inviteToken||'');
         if(res.participant?.name)setParticipantName(res.participant.name);if(Array.isArray(res.scorecard))setScorecard(res.scorecard);
         setSessionStatus(res.status);
@@ -153,9 +159,9 @@ export function QuizProvider({ children }) {
         if (res.wordCloudWords) {
           setWordCloudWords(res.wordCloudWords);
         }
-      }else if(res?.success===false){setErrorMessage(res.error||'Session expired. Join again.');setRole(null);setSessionCode('');localRemove('dw_session_code');}
+      }else if(res?.success===false){setErrorMessage(res.error||'Session expired. Join again.');if(['Session not active','Session authentication required.','Leave your current session first.'].includes(res.error)){setRole(null);setSessionCode('');localRemove('dw_session_code');}}
     });
-  }, [sessionCode, participantName, participantPhone, role]);
+  }, [sessionCode, role, applyActivityUI, clearAnswerAttempt]);
 
   // Listen to Socket events
   useEffect(() => {
@@ -173,6 +179,7 @@ export function QuizProvider({ children }) {
     };
 
     const handleQuizStarted = (data) => {
+      clearAnswerAttempt();setErrorMessage(null);
       setSessionStatus('running');
       setCurrentQuestionIndex(data.currentQuestionIndex || 0);
       setTotalQuestions(data.totalQuestions || 20);
@@ -216,6 +223,7 @@ export function QuizProvider({ children }) {
     };
 
     const handleQuestionChanged = (data) => {
+      clearAnswerAttempt();setErrorMessage(null);
       const {currentQuestionIndex:idx,totalQuestions:total}=data;
       setActiveDuration(data.activeDuration??0);setTimeRemaining(data.activeDuration??0);applyActivityUI(data);
       setCurrentQuestionIndex(idx);
@@ -270,6 +278,7 @@ export function QuizProvider({ children }) {
     };
 
     const handleQuizRestarted = (data) => {
+      clearAnswerAttempt();setErrorMessage(null);
       setSessionStatus('ready');
       setCurrentQuestionIndex(0);
       setQuestionState('active');
@@ -364,7 +373,7 @@ export function QuizProvider({ children }) {
       socket.off('qa_questions_updated', handleQAUpdated);
       socket.off('word_cloud_updated', handleWordCloudUpdated);
     };
-  }, [sessionCode, participantName, participantPhone, role, syncStateWithServer]);
+  }, [sessionCode, role, syncStateWithServer, clearAnswerAttempt]);
 
   // Actions
   const createSession = useCallback(({ name, timer, speedBonus, showTopic, customQuestions,presenterSecret }, callback) => {
@@ -382,7 +391,7 @@ export function QuizProvider({ children }) {
       customQuestions,presenterSecret
     }, (res) => {
       if (res && res.success) {
-        saveToken('trainer',res.sessionCode,res.trainerToken);setInviteToken(res.inviteToken||'');
+        saveToken('trainer',res.sessionCode,res.trainerToken);setInviteToken(res.inviteToken||'');if(res.joinUrl)setServerInfo({ip:new URL(res.joinUrl).host,joinUrl:res.joinUrl,pilot:!!res.inviteToken});
         setSessionCode(res.sessionCode);
         setRole('trainer');
         setParticipants([]);
@@ -486,24 +495,19 @@ export function QuizProvider({ children }) {
   }, [sessionCode]);
 
   const submitAnswer = useCallback((optionIndex) => {
-    if (isAnswerSubmitted || questionState !== 'active') return;
-
-    setSelectedOption(optionIndex);
-    setIsAnswerSubmitted(true);
-
-    const responseTimeMs = questionStartTime ? (Date.now() - questionStartTime) : 0;
-
-    socket.emit('submit_answer', {
-      sessionCode,
-      participantName,
-      participantPhone,
-      questionIndex: currentQuestionIndex,
-      selectedOption: optionIndex,
-      responseTimeMs
-    }, (res) => {
-      if (!res?.success) {setIsAnswerSubmitted(false);setSelectedOption(null);setErrorMessage(res?.error||'Could not submit answer');}
+    if(isAnswerSubmitted||answerAttempt.current||questionState!=='active'||sessionStatus!=='running')return;
+    if(!socket.connected||navigator.onLine===false){setErrorMessage('Not connected. Reconnect before submitting your answer.');return;}
+    const attempt={questionIndex:currentQuestionIndex};
+    answerAttempt.current=attempt;setAnswerPending(true);setErrorMessage(null);
+    const responseTimeMs=questionStartTime?Date.now()-questionStartTime:0;
+    socket.timeout(8000).emit('submit_answer',{sessionCode,questionIndex:currentQuestionIndex,selectedOption:optionIndex,responseTimeMs},(err,res)=>{
+      if(answerAttempt.current!==attempt)return;
+      clearAnswerAttempt();
+      if(!err&&res?.success){setSelectedOption(res.selectedOption??optionIndex);setIsAnswerSubmitted(true);return;}
+      setErrorMessage(err?'Submission could not be confirmed. Checking the server; wait for confirmation or retry.':res?.error||'Could not submit answer.');
+      if(socket.connected)syncStateWithServer();
     });
-  }, [isAnswerSubmitted, questionState, sessionCode, participantName, participantPhone, currentQuestionIndex, questionStartTime]);
+  },[isAnswerSubmitted,questionState,sessionStatus,sessionCode,currentQuestionIndex,questionStartTime,clearAnswerAttempt,syncStateWithServer]);
 
   const revealAnswer = useCallback(() => {
     if (!sessionCode) return;
@@ -541,6 +545,7 @@ export function QuizProvider({ children }) {
   }, [sessionCode]);
 
   const resetToHome = useCallback(() => {
+    clearAnswerAttempt();setErrorMessage(null);
     setRole(null);
     setTrainerName('');
     setParticipantName('');
@@ -561,7 +566,7 @@ export function QuizProvider({ children }) {
     localRemove('dw_participant_name');
     localRemove('dw_participant_phone');
     localRemove('dw_session_code');
-  }, []);
+  }, [clearAnswerAttempt]);
 
   const sendReaction = useCallback((emoji) => {
     if (!sessionCode || !emoji) return;
@@ -605,14 +610,14 @@ export function QuizProvider({ children }) {
 
   const submitWordCloud = useCallback((word) => {
     return new Promise((resolve) => {
-      if (!sessionCode || !word) return resolve(false);
-      socket.emit('submit_word_cloud', {
+      if (!sessionCode || !word || !socket.connected || navigator.onLine===false) return resolve(false);
+      socket.timeout(8000).emit('submit_word_cloud', {
         sessionCode,
         word,
         questionIndex: currentQuestionIndex,
         participantPhone: participantPhone || ''
-      }, (res) => {
-        resolve(res && res.success);
+      }, (err,res) => {
+        resolve(!err&&!!res?.success);
       });
     });
   }, [sessionCode, currentQuestionIndex, participantPhone]);
@@ -672,7 +677,7 @@ export function QuizProvider({ children }) {
       qaQuestions,
       wordCloudWords,
       selectedOption,
-      isAnswerSubmitted,
+      isAnswerSubmitted,answerPending,
       lastAnswerResult,
       revealData,liveResults,brainFeedback,
       liveAnswerCount,
