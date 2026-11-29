@@ -88,6 +88,15 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/gm-browser/node_modules/playwright/index.mjs
         run: node --test test_scoring_browser.mjs
+      - name: Reviewer feedback layout verification in Chromium
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/gm-browser/node_modules/playwright/index.mjs
+        run: node --test test_reviewer_layout.mjs
+      - name: Reviewer feedback layout verification in WebKit
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/gm-browser/node_modules/playwright/index.mjs
+          GM_BROWSER: webkit
+        run: node --test test_reviewer_layout.mjs
       - name: Upload tested local editor preview
         uses: actions/upload-artifact@v4
         with:
