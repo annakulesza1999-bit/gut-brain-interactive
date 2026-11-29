@@ -9,6 +9,8 @@ const btn='px-3 py-2 rounded-lg border border-slate-700 bg-slate-900 text-xs dis
 const pct=n=>Number.isFinite(n)?Math.round(n)+'%':'-';
 const graphLabels={'none':'Text only','curve-low':'Lower response curve','curve-same':'Similar response curve','curve-high':'Higher response curve','scatter-negative':'Negative association','scatter-flat':'No clear association','scatter-positive':'Positive association','image':'Uploaded image'};
 function useIdentity(){const {participants,participantName,participantPhone}=useQuiz();return curveIdentity(participants.findIndex(p=>(participantPhone&&p.phone===participantPhone)||p.name===participantName));}
+// Fixed illustrative scatter (not observations): irregular X/Y spacing, negligible linear and quadratic association.
+const neutralScatter=[[98,92],[62,63],[99,99],[49,39],[169,87],[169,57],[185,28],[174,67],[123,33],[60,79],[138,34],[190,87],[114,67],[171,75],[196,78],[96,81],[198,48],[122,92],[114,32]];
 function Graph({option,q}){
  const kind=option.graph;
  if(kind==='image')return safeMedia(option.image)?<img src={option.image} alt={option.label} className="w-full max-h-64 object-contain rounded-md"/>:<p className="text-xs">Image required</p>;
@@ -20,7 +22,7 @@ function Graph({option,q}){
  <rect x="30" y="12" width="178" height="96" fill="#FFFFFF" rx="3"/>
  {[32,57,82,107].map(y=><line key={y} x1="30" x2="208" y1={y} y2={y} stroke="#DCE5EC" strokeWidth=".7"/>)}
  <path d="M30 12 V108 H208" stroke="#354D60" fill="none"/>
- {curve?<><path d={ref} fill="none" stroke="#7C468C" strokeWidth="2" strokeDasharray="4 3"/><path d={'M30 103 H55 C72 103 83 '+peak+' 110 '+peak+' S165 103 208 103'} fill="none" stroke="#005C99" strokeWidth="1.8"/></>:<>{Array.from({length:19},(_,i)=>{const x=37+i*8.9,y=sign===0?[64,27,83,43,71,35,90,54,24,76,45,91,32,63,82,29,53,72,41][i]:60-sign*(i-9)*3.2+Math.sin(i*12.7)*15;return <circle key={i} cx={x} cy={y} r="2.6" fill="#005C99" opacity=".8"/>;})}<path d={'M34 '+(60+sign*29)+' L204 '+(60-sign*29)} stroke="#7C468C" fill="none" strokeWidth="1.6"/></>}
+ {curve?<><path d={ref} fill="none" stroke="#7C468C" strokeWidth="2" strokeDasharray="4 3"/><path d={'M30 103 H55 C72 103 83 '+peak+' 110 '+peak+' S165 103 208 103'} fill="none" stroke="#005C99" strokeWidth="1.8"/></>:<>{Array.from({length:19},(_,i)=>{const [x,y]=sign===0?neutralScatter[i]:[37+i*8.9,60-sign*(i-9)*3.2+Math.sin(i*12.7)*15];return <circle key={i} cx={x} cy={y} r="2.6" fill="#005C99" opacity=".8"/>;})}<path d={'M34 '+(60+sign*29)+' L204 '+(60-sign*29)} stroke="#7C468C" fill="none" strokeWidth="1.6"/></>}
  <g fontSize="9" fill="#354D60" textAnchor="middle"><text x="119" y="126">{q.researchX}</text><text transform="translate(11 61) rotate(-90)">{q.researchY}</text></g></svg>;
 }
 function Legend({q}){return q.researchOptions?.some(o=>o.graph?.startsWith('curve'))?<div className="flex flex-wrap gap-3 text-xs"><span><span className="inline-block w-5 border-t-2 border-[#005C99] mr-1"/>{q.researchGroup}</span><span><span className="inline-block w-5 border-t-2 border-dashed border-[#7C468C] mr-1"/>{q.researchComparison}</span></div>:null;}

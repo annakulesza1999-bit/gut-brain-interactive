@@ -134,3 +134,8 @@
 .gm-audience-content .gm-open-response-scroll{height:460px;max-height:460px}
 .gm-audience-content .gm-text-slide .gm-slide-bullets li.gm-muted-line{display:block;min-width:0;font-size:20px;line-height:1.22}
 .gm-audience-content .gm-text-slide .gm-slide-bullets li.gm-muted-line>span{display:inline}
+
+/* Wide audience slide lists normally use flex bullets; the research conclusion must instead center its actual inline text. */
+.gm-audience-content .gm-finding-layout .gm-finding-conclusion{text-align:center}
+.gm-audience-content .gm-finding-layout .gm-finding-conclusion .gm-slide-bullets li{display:block;text-align:center}
+.gm-audience-content .gm-finding-layout .gm-finding-conclusion .gm-slide-bullets li::before{content:none;display:none}
