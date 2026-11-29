@@ -15,7 +15,7 @@ import ParticipantResultScreen from './components/participant/ParticipantResultS
 import ParticipantFinalScreen from './components/participant/ParticipantFinalScreen';
 
 function MainApp() {
-  const { role, setRole, sessionStatus, questionState, sessionCode, setSessionCode,currentQuestionIndex } = useQuiz();
+  const { role, setRole, sessionStatus, questionState, sessionCode, setSessionCode,currentQuestionIndex,connected } = useQuiz();
   useSlideScrollReset(role==='participant'&&(sessionStatus==='running'||sessionStatus==='paused'),sessionCode+':'+currentQuestionIndex);
   const [selectedRolePrompt, setSelectedRolePrompt] = useState(()=>new URLSearchParams(location.search).has('code')?'participant':null); // 'trainer' | 'participant' | 'remote' | null
 
@@ -92,6 +92,7 @@ function MainApp() {
       <div className="gm-live-participant min-h-screen flex flex-col bg-slate-950 text-slate-100">
         <Header />
         <main className="flex-1 p-4 sm:p-6 gm-participant-content">
+          {!connected&&<p role="alert" className="mx-3 my-2 p-3 border rounded-lg bg-amber-50 text-amber-900 text-sm">Connection interrupted. Keep this browser tab open and check Wi-Fi or mobile data. Your saved participation will reconnect automatically when the server is available.</p>}
           {sessionStatus === 'ready' && <ParticipantWaitingRoom />}
           
           {(sessionStatus === 'running' || sessionStatus === 'paused') && (

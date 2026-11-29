@@ -6,6 +6,7 @@ on:
       - deployment/private-pilot
       - fix/responsive-phone-layout
       - fix/revision-16-feedback
+      - fix/participant-connection-reliability
   workflow_dispatch:
 concurrency:
   group: gut-mind-preflight-${{ github.ref }}
@@ -41,10 +42,10 @@ jobs:
       - name: 30-client simple scoring and nickname verification
         run: GM_TEST_CLIENTS=30 GM_SIMPLE_SCORING=1 node --test test_session_smoke.js
       - name: Private pilot access controls with 30 real clients (loopback only)
-        if: github.ref == 'refs/heads/deployment/private-pilot' || (github.ref == 'refs/heads/fix/responsive-phone-layout' || github.ref == 'refs/heads/fix/revision-16-feedback')
+        if: github.ref == 'refs/heads/deployment/private-pilot' || (github.ref == 'refs/heads/fix/responsive-phone-layout' || github.ref == 'refs/heads/fix/revision-16-feedback' || github.ref == 'refs/heads/fix/participant-connection-reliability')
         run: GM_TEST_CLIENTS=30 GM_SIMPLE_SCORING=1 GM_TEST_PILOT=1 node --test test_session_smoke.js
       - name: Restricted production configuration and reverse-proxy simulation
-        if: github.ref == 'refs/heads/deployment/private-pilot' || (github.ref == 'refs/heads/fix/responsive-phone-layout' || github.ref == 'refs/heads/fix/revision-16-feedback')
+        if: github.ref == 'refs/heads/deployment/private-pilot' || (github.ref == 'refs/heads/fix/responsive-phone-layout' || github.ref == 'refs/heads/fix/revision-16-feedback' || github.ref == 'refs/heads/fix/participant-connection-reliability')
         run: node --test test_render_pilot.mjs
       - name: Dependency audit
         if: ${{ always() && steps.install.outcome == 'success' }}
@@ -60,18 +61,18 @@ jobs:
           npm audit --audit-level=low
           node node_modules/playwright/cli.js install --with-deps chromium webkit firefox
       - name: Private pilot live browser verification (loopback only)
-        if: github.ref == 'refs/heads/deployment/private-pilot' || (github.ref == 'refs/heads/fix/responsive-phone-layout' || github.ref == 'refs/heads/fix/revision-16-feedback')
+        if: github.ref == 'refs/heads/deployment/private-pilot' || (github.ref == 'refs/heads/fix/responsive-phone-layout' || github.ref == 'refs/heads/fix/revision-16-feedback' || github.ref == 'refs/heads/fix/participant-connection-reliability')
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/gm-browser/node_modules/playwright/index.mjs
         run: node --test test_pilot_browser.mjs
       - name: Responsive live verification in WebKit
-        if: (github.ref == 'refs/heads/fix/responsive-phone-layout' || github.ref == 'refs/heads/fix/revision-16-feedback')
+        if: (github.ref == 'refs/heads/fix/responsive-phone-layout' || github.ref == 'refs/heads/fix/revision-16-feedback' || github.ref == 'refs/heads/fix/participant-connection-reliability')
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/gm-browser/node_modules/playwright/index.mjs
           GM_BROWSER: webkit
         run: node --test test_pilot_browser.mjs
       - name: Responsive live verification in Firefox
-        if: (github.ref == 'refs/heads/fix/responsive-phone-layout' || github.ref == 'refs/heads/fix/revision-16-feedback')
+        if: (github.ref == 'refs/heads/fix/responsive-phone-layout' || github.ref == 'refs/heads/fix/revision-16-feedback' || github.ref == 'refs/heads/fix/participant-connection-reliability')
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/gm-browser/node_modules/playwright/index.mjs
           GM_BROWSER: firefox

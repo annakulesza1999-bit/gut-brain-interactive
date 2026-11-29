@@ -28,9 +28,9 @@ test('production pilot fails closed and only admits authenticated sessions behin
  assert.equal((await http('/api/reset',headers,'POST')).status,403);assert.equal((await http('/api/students')).status,403);assert.equal((await http('/api/questions')).status,403);
  assert.equal((await http('/')).status,200);
  const sockets=[];t.after(()=>sockets.forEach(s=>s.disconnect()));
- async function connect(extra=headers,expected='connect'){const s=io(url,{forceNew:true,reconnection:false,autoConnect:false,transports:['websocket'],extraHeaders:extra,timeout:5000});sockets.push(s);const ready=once(s,expected);s.connect();await ready;return s;}
+ async function connect(extra=headers,expected='connect',transports=['websocket']){const s=io(url,{forceNew:true,reconnection:false,autoConnect:false,transports,extraHeaders:extra,timeout:5000});sockets.push(s);const ready=once(s,expected);s.connect();await ready;return s;}
  await connect({...headers,Origin:'https://evil.invalid'},'connect_error');await connect({...headers,'X-Forwarded-Proto':'http'},'connect_error');
- const presenter=await connect(),guest=await connect(),phones=await Promise.all(Array.from({length:30},()=>connect()));
+ const presenter=await connect(),guest=await connect(),phones=await Promise.all(Array.from({length:30},(_,i)=>connect(headers,'connect',i%2===0?['polling']:['websocket'])));
  const ack=(s,event,data)=>s.timeout(8000).emitWithAck(event,data);
  const qs=[{id:1,type:'mcq',question:'Synthetic question',options:['Wrong','Right'],correctAnswer:1,timerSeconds:0,scoringMode:'simple'},{id:2,type:'mcq',question:'Second synthetic question',options:['Wrong','Right'],correctAnswer:1,timerSeconds:0,scoringMode:'simple'},{id:3,type:'text',question:'End',body:'Thank you.',options:[],correctAnswer:null,scoringMode:'simple'}];
  assert.equal((await ack(guest,'create_session',{customQuestions:qs,presenterSecret:'wrong'})).success,false);

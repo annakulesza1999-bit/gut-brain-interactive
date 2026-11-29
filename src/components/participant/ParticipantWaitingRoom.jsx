@@ -5,7 +5,7 @@ import QAModal from '../common/QAModal';
 import { Sparkles, CheckCircle2, Users, Wifi, UserCheck } from 'lucide-react';
 
 export default function ParticipantWaitingRoom() {
-  const { participantName, sessionCode, participants, qaQuestions = [] } = useQuiz();
+  const { participantName, sessionCode, participants, connected, qaQuestions = [] } = useQuiz();
   const [isQAOpen, setIsQAOpen] = useState(false);
 
   const otherPeers = participants.filter(p => p.name.toLowerCase() !== participantName.toLowerCase());
@@ -34,7 +34,7 @@ export default function ParticipantWaitingRoom() {
           {participantName}
         </h1>
         <p className="text-xs font-medium text-slate-400 mb-6">
-          Digi Warriors — Course 1 Day 1
+          Gut &amp; Mind — live learning session
         </p>
 
         {/* Details Box */}
@@ -48,7 +48,7 @@ export default function ParticipantWaitingRoom() {
             <span className="text-xs text-slate-400">Cohort Connected:</span>
             <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              {Math.max(1, participants.length)} Ready
+              {participants.filter(p=>p.connected).length} connected
             </span>
           </div>
         </div>
@@ -81,7 +81,7 @@ export default function ParticipantWaitingRoom() {
 
       <div className="mt-6 mb-16 text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
         <Wifi className="w-3.5 h-3.5 text-emerald-400" />
-        <span>Live local connection active &bull; Keep this screen open</span>
+        <span>{connected?'Connected to session · Keep this browser tab open':'Reconnecting · Check Wi-Fi or mobile data'}</span>
       </div>
 
       {/* Floating Reaction Bar & Q&A */}

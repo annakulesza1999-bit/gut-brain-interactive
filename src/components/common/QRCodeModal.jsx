@@ -6,14 +6,14 @@ import { X, Copy, Check, Smartphone, Wifi, ExternalLink } from 'lucide-react';
 export default function QRCodeModal({ onClose }) {
   const { sessionCode, serverInfo,inviteToken } = useQuiz();
   const [copied, setCopied] = useState(false);
+  const [copyError,setCopyError]=useState(false);
 
   // Direct join URL with prefilled session code
   const joinUrl = `${new URL('/',serverInfo.joinUrl).href}?code=${encodeURIComponent(sessionCode)}${inviteToken?'#invite='+encodeURIComponent(inviteToken):''}`;
 
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(joinUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const copyToClipboard = async () => {
+    setCopied(false);setCopyError(false);
+    try{await navigator.clipboard.writeText(joinUrl);setCopied(true);setTimeout(()=>setCopied(false),2000);}catch{setCopyError(true);}
   };
 
   return (
@@ -38,14 +38,14 @@ export default function QRCodeModal({ onClose }) {
         </div>
 
         <p className="text-xs text-slate-400 mb-6">
-          {serverInfo.pilot?'Scan the private invitation QR code before the session starts.':'Connect your device to the same Wi-Fi network and scan the QR code to participate.'}
+          {serverInfo.pilot?'Scan the private invitation QR code before the session starts. Wi-Fi or mobile data works; no shared network is needed.':'Connect your device to the same Wi-Fi network and scan the QR code to participate.'}
         </p>
 
         {/* QR Code Container */}
-        <div className="inline-block p-4 bg-white rounded-2xl shadow-inner mb-6">
+        <div className="inline-block max-w-full p-2 sm:p-4 bg-white rounded-2xl shadow-inner mb-6 [&>svg]:max-w-full [&>svg]:h-auto">
           <QRCodeSVG
             value={joinUrl}
-            size={200}
+            size={280}
             level="H"
             includeMargin={true}
           />
@@ -63,7 +63,7 @@ export default function QRCodeModal({ onClose }) {
 
         {/* Link / URL Box */}
         <div className="flex items-center gap-2 bg-slate-950/60 border border-slate-800/80 rounded-xl p-2.5 text-xs text-slate-300">
-          <div className="flex-1 truncate font-mono text-left px-1">
+          <div className="flex-1 min-w-0 break-all select-all font-mono text-left px-1">
             {joinUrl}
           </div>
           <button
@@ -84,6 +84,7 @@ export default function QRCodeModal({ onClose }) {
           </button>
         </div>
 
+        {copyError&&<p role="alert" className="mt-2 text-sm">Could not copy automatically. Select and copy the full invitation link above, including the part after #.</p>}
         {/* Network Hint */}
         <div className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
           <Wifi className="w-3.5 h-3.5 text-emerald-400" />

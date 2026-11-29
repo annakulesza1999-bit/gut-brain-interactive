@@ -8,8 +8,11 @@ const socketUrl = window.location.origin;
 export const socket = io(socketUrl, {
   autoConnect: import.meta.env.MODE !== 'editor-preview',
   reconnection: true,
-  reconnectionAttempts: 10,
+  reconnectionAttempts: Infinity,
   reconnectionDelay: 1000,
+  reconnectionDelayMax: 5000,
+  timeout: 10000,
+  tryAllTransports: true,
   transports: ['websocket', 'polling']
 });
 
@@ -24,3 +27,11 @@ socket.on('disconnect', (reason) => {
 socket.on('connect_error', (error) => {
   console.warn('[Socket] Connection error:', error.message);
 });
+
+// Mobile browsers may suspend network connections while backgrounded. Resume an
+// inactive connection when the tab is visible or a network becomes available.
+if(import.meta.env.MODE !== 'editor-preview'){
+ const resume=()=>{if(!socket.connected&&!socket.active)socket.connect();};
+ window.addEventListener('online',resume);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')resume();});
+}

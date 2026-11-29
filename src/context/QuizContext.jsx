@@ -6,17 +6,21 @@ import defaultQuestionsData from '../data/questions.json';
 const QuizContext = createContext();
 // Isolated rehearsal uses the same components without starting a network session.
 export function RehearsalProvider({value,children}){return <QuizContext.Provider value={value}>{children}</QuizContext.Provider>;}
+// Storage may be disabled in embedded/private browsers. Never crash the join page.
+const localGet=key=>{try{return localStorage.getItem(key);}catch{return null;}};
+const localSet=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
+const localRemove=key=>{try{localStorage.removeItem(key);}catch{}};
 const tokenKey=(kind,code)=>'gm_session_'+kind+'_'+code;
 const readToken=(kind,code)=>{try{return sessionStorage.getItem(tokenKey(kind,code))||'';}catch{return '';}};
 const saveToken=(kind,code,value)=>{try{if(value)sessionStorage.setItem(tokenKey(kind,code),value);else sessionStorage.removeItem(tokenKey(kind,code));}catch{}};
 
 
 export function QuizProvider({ children }) {
-  const [role, setRole] = useState(() => {const requested=new URLSearchParams(location.search).get('code');if(requested&&(localStorage.getItem('dw_role')!=='participant'||localStorage.getItem('dw_session_code')!==requested))return null;return localStorage.getItem('dw_role') || null;});
-  const [trainerName, setTrainerName] = useState(() => localStorage.getItem('dw_trainer_name') || '');
-  const [participantName, setParticipantName] = useState(() => localStorage.getItem('dw_participant_name') || '');
+  const [role, setRole] = useState(() => {const requested=new URLSearchParams(location.search).get('code');if(requested&&(localGet('dw_role')!=='participant'||localGet('dw_session_code')!==requested))return null;return localGet('dw_role') || null;});
+  const [trainerName, setTrainerName] = useState(() => localGet('dw_trainer_name') || '');
+  const [participantName, setParticipantName] = useState(() => localGet('dw_participant_name') || '');
   const [participantPhone, setParticipantPhone] = useState('');
-  const [sessionCode, setSessionCode] = useState(() => localStorage.getItem('dw_session_code') || '');
+  const [sessionCode, setSessionCode] = useState(() => localGet('dw_session_code') || '');
   
   const [inviteToken,setInviteToken]=useState('');
   const [sessionStatus, setSessionStatus] = useState('ready'); // 'ready' | 'running' | 'paused' | 'finished'
@@ -62,15 +66,15 @@ export function QuizProvider({ children }) {
 
   // Sync to localStorage
   useEffect(() => {
-    if (role) localStorage.setItem('dw_role', role);
-    else localStorage.removeItem('dw_role');
+    if (role) localSet('dw_role', role);
+    else localRemove('dw_role');
   }, [role]);
 
   useEffect(() => {
-    if (trainerName) localStorage.setItem('dw_trainer_name', trainerName);
-    if (participantName) localStorage.setItem('dw_participant_name', participantName);
-    localStorage.removeItem('dw_participant_phone');
-    if (sessionCode) localStorage.setItem('dw_session_code', sessionCode);
+    if (trainerName) localSet('dw_trainer_name', trainerName);
+    if (participantName) localSet('dw_participant_name', participantName);
+    localRemove('dw_participant_phone');
+    if (sessionCode) localSet('dw_session_code', sessionCode);
   }, [trainerName, participantName, participantPhone, sessionCode]);
 
   // Fetch initial server info
@@ -134,19 +138,13 @@ export function QuizProvider({ children }) {
         }
 
         setBrainFeedback(res.brainFeedback??null);
-        if (res.revealData) {
-          setRevealData(res.revealData);
-        }
+        setRevealData(res.revealData??null);
 
-        if (res.selectedOption !== undefined && res.selectedOption !== null) {
-          setSelectedOption(res.selectedOption);
-          setIsAnswerSubmitted(true);
-        }
+        setSelectedOption(res.selectedOption??null);
+        setIsAnswerSubmitted(!!res.isAnswerSubmitted);
 
         if (typeof res.isAnswerSubmitted === 'boolean') setIsAnswerSubmitted(res.isAnswerSubmitted);
-        if (res.lastAnswerResult) {
-          setLastAnswerResult(res.lastAnswerResult);
-        }
+        setLastAnswerResult(res.lastAnswerResult??null);
 
         if (res.qaQuestions) {
           setQaQuestions(res.qaQuestions);
@@ -155,7 +153,7 @@ export function QuizProvider({ children }) {
         if (res.wordCloudWords) {
           setWordCloudWords(res.wordCloudWords);
         }
-      }else if(res?.success===false){setErrorMessage(res.error||'Session expired. Join again.');setRole(null);setSessionCode('');localStorage.removeItem('dw_session_code');}
+      }else if(res?.success===false){setErrorMessage(res.error||'Session expired. Join again.');setRole(null);setSessionCode('');localRemove('dw_session_code');}
     });
   }, [sessionCode, participantName, participantPhone, role]);
 
@@ -447,11 +445,16 @@ export function QuizProvider({ children }) {
     const cleanName = (name || '').trim();
     const cleanPhone = (phone || '').replace(/\D/g, '').trim();
 
-    socket.emit('join_session', {
+    if(!socket.connected||navigator.onLine===false){
+      const res={success:false,error:'Not connected yet. Check your internet connection, then try Join session again.'};
+      setErrorMessage(res.error);callback?.(res);return;
+    }
+    socket.timeout(12000).emit('join_session', {
       sessionCode: cleanCode,
       nickname:cleanName||undefined,inviteToken,
       participantToken:readToken('participant',cleanCode)
-    }, (res) => {
+    }, (err,res) => {
+      if(err){const failed={success:false,error:'The server did not respond. Keep this tab open, check your connection and try again.'};setErrorMessage(failed.error);callback?.(failed);return;}
       if (res && res.success) {
         setSessionCode(cleanCode);
         saveToken('participant',cleanCode,res.participantToken);
@@ -467,13 +470,10 @@ export function QuizProvider({ children }) {
         if (res.participants) setParticipants(res.participants);
         if (res.currentQuestion) setCurrentQuestion(res.currentQuestion);
         if (typeof res.isAnswerSubmitted === 'boolean') setIsAnswerSubmitted(res.isAnswerSubmitted);
-        if (res.selectedOption !== undefined && res.selectedOption !== null) {
-          setSelectedOption(res.selectedOption);
-          setIsAnswerSubmitted(true);
-        }
+        setSelectedOption(res.selectedOption??null);
         if (callback) callback(res);
       } else {
-        if(res?.error?.includes('expired'))saveToken('participant',cleanCode,'');
+        if(res?.error==='This saved participation has expired. Join again.')saveToken('participant',cleanCode,'');
         setErrorMessage(res?.error || 'Unable to join session');
         if (callback) callback(res);
       }
@@ -556,11 +556,11 @@ export function QuizProvider({ children }) {
     setIsAnswerSubmitted(false);
     setLastAnswerResult(null);
     setRevealData(null);setBrainFeedback(null);setLiveResults(null);
-    localStorage.removeItem('dw_role');
-    localStorage.removeItem('dw_trainer_name');
-    localStorage.removeItem('dw_participant_name');
-    localStorage.removeItem('dw_participant_phone');
-    localStorage.removeItem('dw_session_code');
+    localRemove('dw_role');
+    localRemove('dw_trainer_name');
+    localRemove('dw_participant_name');
+    localRemove('dw_participant_phone');
+    localRemove('dw_session_code');
   }, []);
 
   const sendReaction = useCallback((emoji) => {

@@ -25,8 +25,19 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  await host.getByLabel('Presenter access secret').fill(secret);await host.getByRole('button',{name:'Continue to Trainer Dashboard'}).click();await host.getByRole('heading',{name:'Your live learning session'}).waitFor();
  await host.getByRole('button',{name:'QR Code',exact:true}).click();
  const link=await host.getByText(new RegExp('^http://127\\.0\\.0\\.1:'+port+'/\\?code=GM-[A-F0-9]+#invite=[a-f0-9]{64}$')).innerText();assert.ok(link.startsWith(url+'/?code='));
- await guest.goto(link.split('#')[0]);await guest.getByLabel('Nickname').fill('Not invited');await guest.getByRole('button',{name:'Join session'}).click();await guest.getByText('Invitation invalid, expired or joining is closed.',{exact:true}).waitFor();
+ // Force the guest onto HTTP polling by rejecting the WebSocket handshake.
+  await guest.routeWebSocket('**/socket.io/**',ws=>ws.close({code:1008,reason:'Synthetic WebSocket block'}));
+  await guest.goto(link.split('#')[0]);
+  await guest.getByText('Connected to the server.',{exact:true}).waitFor();await guest.getByLabel('Nickname').fill('Not invited');await guest.getByRole('button',{name:'Join session'}).click();await guest.getByText('Invitation invalid, expired or joining is closed.',{exact:true}).waitFor();
  await phone.goto(link);await phone.getByRole('heading',{name:'Join a session'}).waitFor();
+  await phone.getByText('Connected to the server.',{exact:true}).waitFor();
+  await phone.getByLabel('Nickname').fill('Blue Fox');
+  await studentContext.setOffline(true);
+  await phone.getByRole('button',{name:'Join session'}).click();
+  await phone.getByText('Not connected yet. Check your internet connection, then try Join session again.',{exact:true}).waitFor();
+  assert.ok(await phone.getByRole('button',{name:'Join session'}).isEnabled());
+  await studentContext.setOffline(false);
+  await phone.getByText('Connected to the server.',{exact:true}).waitFor();
  async function fitWidths(selector){for(const [width,height] of [[320,568],[375,667],[390,720],[393,852],[414,736],[430,932],[568,320],[667,375],[844,390],[932,430],[768,1024],[1024,768]]){await phone.setViewportSize({width,height});const m=await phone.evaluate(sel=>{const el=document.querySelector(sel),r=el.getBoundingClientRect();return {width:innerWidth,scroll:document.documentElement.scrollWidth,left:r.left,right:r.right,scale:visualViewport?.scale??1};},selector);assert.ok(m.scroll<=m.width+1&&m.left>=-1&&m.right<=m.width+1&&m.scale<=1.01,JSON.stringify(m));}await phone.setViewportSize({width:390,height:720});}
  await fitWidths('.gm-join-card');await phone.setViewportSize({width:320,height:300});await phone.getByLabel('Nickname').focus();await phone.getByLabel('Nickname').scrollIntoViewIfNeeded();assert.ok(await phone.getByLabel('Nickname').isVisible());await phone.setViewportSize({width:390,height:720});assert.ok(await phone.getByLabel('Nickname').evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=16));await phone.getByRole('button',{name:'Join session'}).scrollIntoViewIfNeeded();await phone.getByLabel('Nickname').fill('Blue Fox');await phone.getByRole('button',{name:'Join session'}).click();
  await host.getByText('Participants Joined (1)',{exact:true}).waitFor();await phone.locator('.gm-participant-content').waitFor();await fitWidths('.gm-participant-content');await host.getByRole('button',{name:'Close QR code'}).click();await host.getByRole('button',{name:'Start session'}).click();
