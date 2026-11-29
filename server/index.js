@@ -1,5 +1,5 @@
 import {isExploreSimulation} from '../src/simulations.js';
-import {simpleScoring,simpleSession,scoreWithPolicy,sharedRanks,cleanNickname,scoringRule} from '../src/scoring.js';
+import {simpleScoring,simpleSession,scoreWithPolicy,sharedRanks,cleanNickname,scoringRule,participationPrediction} from '../src/scoring.js';
 import {curveReference} from '../src/activities.js';
 import {personalBrainFeedback} from '../src/anatomyActivities.js';
 import {randomBytes} from 'node:crypto';
@@ -99,7 +99,7 @@ function attachSocket(session,person,socket){
 function gradedQuestion(q){
  if(['curve','wordcloud','text','simulation'].includes(q.type))return false;
  if(q.type==='pointmap')return !!q.mapGraded;
- if(q.type==='research')return !!q.researchGraded;
+ if(q.type==='research')return !!q.researchGraded&&!participationPrediction(q);
  if(q.type==='brain')return !!q.brainGraded;
  return true;
 }
@@ -202,7 +202,7 @@ function calculateSessionAnalytics(session) {
       answeredCount,
       notAnsweredCount,
       correctCount,
-      incorrectCount: (['curve','wordcloud','text','simulation'].includes(q.type)||(q.type==='pointmap'&&!q.mapGraded)||(q.type==='research'&&!q.researchGraded)||(q.type==='brain'&&!q.brainGraded)) ? 0 : answeredCount - correctCount,
+      incorrectCount: graded ? answeredCount - correctCount : 0,
       type: q.type || 'mcq',
       graded,
       accuracyPct,
@@ -245,8 +245,8 @@ function calculateSessionAnalytics(session) {
   const totalPossibleAnswers = totalParticipants * gradedQuestionCount;
   let totalCorrectOverall = 0;
   session.participants.forEach(p => {
-    Object.values(p.answers).forEach(a => {
-      if (a.isCorrect) totalCorrectOverall++;
+    Object.entries(p.answers).forEach(([index,a]) => {
+      if (gradedQuestion(session.questions[index])&&a.isCorrect) totalCorrectOverall++;
     });
   });
   const avgAccuracy = totalPossibleAnswers > 0 ? Math.round((totalCorrectOverall / totalPossibleAnswers) * 100) : null;

@@ -56,7 +56,7 @@ test('loopback session: '+N+' participants, all activity families, auth and priv
  {id:12,type:'wordcloud',wordcloudMode:'open',question:'Open responses',options:[],correctAnswer:null,timerSeconds:0},
  {id:13,...researchTemplate('prediction','curve'),researchGraded:true,researchCorrect:0,timerSeconds:0,resultsMode:'reveal'}
  ];
- const simple=process.env.GM_SIMPLE_SCORING==='1';if(simple)for(const q of questions)q.scoringMode='simple';
+ const simple=process.env.GM_SIMPLE_SCORING==='1';if(simple){questions.push({id:14,...researchTemplate('prediction','scatter'),researchGraded:true,researchCorrect:0,researchParticipation:true,timerSeconds:0,resultsMode:'reveal'});for(const q of questions)q.scoringMode='simple';}
  if(pilot){assert.equal((await ack(intruder,'create_session',{trainerName:'Intruder',customQuestions:questions})).success,false);assert.equal((await fetch(url+'/api/info',{headers:{Origin:'https://other.invalid'}})).status,403);assert.equal(await new Promise((resolve,reject)=>{const req=request(url+'/api/info',{headers:{Host:'other.invalid'}},res=>{res.resume();resolve(res.statusCode);});req.on('error',reject);req.end();}),403);const denied=io(url,{forceNew:true,reconnection:false,autoConnect:false,transports:['websocket'],extraHeaders:{Origin:'https://other.invalid'}});sockets.push(denied);const refusal=event(denied,'connect_error');denied.connect();await refusal;}
  const created=await ack(presenter,'create_session',{trainerName:'Synthetic presenter',customQuestions:questions,timerDuration:0,speedBonusEnabled:false,...(pilot?{presenterSecret}:{})});
  assert.ok(created.success,created.error);const sessionCode=created.sessionCode,invite=pilot?{inviteToken:created.inviteToken}:{};
@@ -127,8 +127,34 @@ test('loopback session: '+N+' participants, all activity families, auth and priv
  const prediction=await Promise.all(activeStudents.map((s,i)=>ack(s,'submit_spatial',{sessionCode,questionIndex:12,response:i%2?{answers:[0],confidence:[null]}:{answers:[0]}})));assert.ok(prediction.every(r=>r.success));
  const predicted=await reveal(12);assert.equal(predicted.researchResults.length,N);assert.ok(predicted.researchResults.every(r=>r.pointsEarned===(simple?1:100)&&r.response.confidence[0]===null));
  if(simple){assert.equal((await ack(restored,'get_session_state',{sessionCode})).participant.score,9);assert.equal((await ack(students[1],'get_session_state',{sessionCode})).participant.score,14);}
+ if(simple){
+  await advance(13);
+  const state=await ack(restored,'get_session_state',{sessionCode});
+  assert.equal(state.currentQuestion.researchParticipation,true);
+  assert.equal(state.currentQuestion.researchCorrect,undefined);
+  assert.equal(state.currentQuestion.researchKey,undefined);
+  const before=await Promise.all(activeStudents.map(s=>ack(s,'get_session_state',{sessionCode})));
+  assert.equal((await ack(activeStudents[0],'submit_spatial',{sessionCode,questionIndex:13,response:{answers:[999]}})).success,false);
+  const answered=activeStudents.slice(0,-1);
+  const submitted=await Promise.all(answered.map((s,i)=>ack(s,'submit_spatial',{sessionCode,questionIndex:13,response:{answers:[i%2],confidence:[null]}})));
+  assert.ok(submitted.every(r=>r.success));
+  assert.equal((await ack(answered[0],'submit_spatial',{sessionCode,questionIndex:13,response:{answers:[1]}})).success,false);
+  const response=await reveal(13);
+  assert.deepEqual(response.researchKey,[0]);
+  assert.equal(response.researchResults.length,N-1);
+  assert.ok(response.researchResults.some(r=>r.isCorrect===true));
+  assert.ok(response.researchResults.some(r=>r.isCorrect===false));
+  assert.ok(response.researchResults.every(r=>r.pointsEarned===1));
+  assert.equal((await ack(answered[0],'submit_spatial',{sessionCode,questionIndex:13,response:{answers:[0]}})).success,false);
+  const after=await Promise.all(activeStudents.map(s=>ack(s,'get_session_state',{sessionCode})));
+  for(let i=0;i<N;i++){assert.equal(after[i].participant.score,before[i].participant.score+(i<N-1?1:0));const row=after[i].scorecard.find(x=>x.slide===14);if(i<N-1){assert.equal(row.points,1);assert.match(row.rule,/participation/);}else assert.equal(row,undefined);}
+  const reconnected=await connect();
+  const saved=await ack(reconnected,'get_session_state',{sessionCode,participantToken:joined[0].participantToken});
+  assert.equal(saved.participant.score,after[0].participant.score);
+  assert.equal(saved.scorecard.find(x=>x.slide===14).points,1);
+ }
  const finalTrainer=event(presenter,'quiz_finished'),finalStudent=event(students[1],'quiz_finished');presenter.emit('next_question',{sessionCode});
- const result=await finalTrainer,student=await finalStudent;assert.equal(result.analytics.gradedQuestionCount,6);assert.ok(result.analytics.avgAccuracy>=98&&result.analytics.avgAccuracy<=100);assert.equal(student.leaderboard.filter(r=>r.answers).length,1);assert.equal(student.analytics.questionAnalytics,undefined);
+ const result=await finalTrainer,student=await finalStudent;assert.equal(result.analytics.gradedQuestionCount,6);if(simple){const a=result.analytics.questionAnalytics[13];assert.equal(a.graded,false);assert.equal(a.accuracyPct,null);assert.equal(a.answeredCount,N-1);assert.equal(a.incorrectCount,0);}assert.ok(result.analytics.avgAccuracy>=98&&result.analytics.avgAccuracy<=100);assert.equal(student.leaderboard.filter(r=>r.answers).length,1);assert.equal(student.analytics.questionAnalytics,undefined);
  assert.deepEqual(participantLeaks,[]);
  const newPresenter=await connect();const restore=await ack(newPresenter,'get_session_state',{sessionCode,trainerToken:created.trainerToken});assert.equal(restore.isTrainer,true);
 });

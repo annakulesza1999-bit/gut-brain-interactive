@@ -31,6 +31,8 @@ test('opt-in prediction participation preserves key and legacy rules',()=>{
  const prediction=q('research',{researchKind:'prediction',researchParticipation:true,researchGraded:true,researchOptions:[{label:'A',graph:'none'},{label:'B',graph:'none'}],researchCorrect:1});
  for(const isCorrect of [true,false])assert.equal(scoreWithPolicy(prediction,{isCorrect,total:1,correctCount:isCorrect?1:0},1).pointsEarned,1);
  assert.equal(scoreWithPolicy(prediction,{isCorrect:null,total:0},0).pointsEarned,0);
+ assert.equal(scoreWithPolicy(prediction,{isCorrect:null,total:0},1).pointsEarned,0);
+ assert.equal(scoreWithPolicy({...prediction,scoringMode:undefined},{isCorrect:false,total:1,pointsEarned:0},1).pointsEarned,0);
  assert.equal(scoreWithPolicy({...prediction,researchParticipation:false},{isCorrect:false,total:1},1).pointsEarned,0);
  assert.equal(publicActivity(prediction).researchParticipation,true);assert.equal(publicActivity(prediction).researchCorrect,undefined);
  const deck={questions:[prediction]};let s=startSlide(deck);const act=(type,extra={})=>{s=previewReducer(deck,s,{type,visit:s.visit,...extra})};act('nickname',{nickname:'Blue Fox'});act('answer',{response:{answers:[0],confidence:[]}});act('reveal');assert.equal(previewData(deck,s).scoreParticipants.find(p=>p.id==='preview-0').score,1);act('reveal');assert.equal(previewData(deck,s).scoreParticipants.find(p=>p.id==='preview-0').score,1);
