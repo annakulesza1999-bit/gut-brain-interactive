@@ -80,3 +80,5 @@ test('approved sequence artwork and staged pointer coordinates are bounded publi
 });
 
 test('new circulation artwork variant round trips without changing legacy artwork',()=>{const media='data:image/png;base64,YQ==',art={body:media,brain:media,layout:'vascular-v2'};assert.deepEqual(safeSequenceArtwork(art),art);assert.deepEqual(publicActivity({type:'sequence',sequenceArtwork:art}).sequenceArtwork,art);assert.deepEqual(safeSequenceArtwork({...art,layout:'unknown'}),{body:media,brain:media});});
+
+ test('feedback presentation fields are safe and survive public projection',()=>{const q={type:'text',body:'! A\nB\n! C\nD',slideLayout:'comparison',textImages:[{media:'data:image/png;base64,AAAA',alt:'Description',hideCaption:true}]};const result=publicActivity(q,4);assert.equal(result.slideLayout,'comparison');assert.equal(result.textImages[0].hideCaption,true);assert.equal(result.textImages[0].alt,'Description');assert.equal(publicActivity({...q,slideLayout:'unrecognized'}).slideLayout,'content');});

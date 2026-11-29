@@ -14,7 +14,7 @@ export function normalizeResearch(q){
  const kind=q.researchKind==='evidence'?'evidence':'prediction';
  const options=Array.isArray(q.researchOptions)?q.researchOptions.slice(0,6).map(o=>({label:str(o?.label,180),graph:GRAPH_TYPES.includes(o?.graph)?o.graph:'none',image:media(o?.image)})):[];
  const claims=Array.isArray(q.researchClaims)?q.researchClaims.slice(0,12).map(c=>({text:str(c?.text),answer:c?.answer===0||c?.answer===1?c.answer:null,reason:str(c?.reason)})):[];
- return {researchKind:kind,researchContext:str(q.researchContext,5000),researchConfidence:q.researchConfidence!==false,researchGraded:q.researchGraded!==false,researchPoints:Number.isFinite(q.researchPoints)?Math.max(0,Math.min(1000,Math.round(q.researchPoints))):100,researchOptions:options,researchClaims:claims,researchCorrect:Number.isInteger(q.researchCorrect)?q.researchCorrect:null,researchX:str(q.researchX,70)||'X',researchY:str(q.researchY,70)||'Y',researchGroup:str(q.researchGroup,80)||'Intervention',researchComparison:str(q.researchComparison,80)||'Comparison',researchReveal:str(q.researchReveal,5000),researchFigure:media(q.researchFigure),researchFigureAlt:str(q.researchFigureAlt,300),researchSource:str(q.researchSource,1000)};
+ return {researchKind:kind,researchParticipation:kind==='prediction'&&q.researchParticipation===true,researchContext:str(q.researchContext,5000),researchConfidence:q.researchConfidence!==false,researchGraded:q.researchGraded!==false,researchPoints:Number.isFinite(q.researchPoints)?Math.max(0,Math.min(1000,Math.round(q.researchPoints))):100,researchOptions:options,researchClaims:claims,researchCorrect:Number.isInteger(q.researchCorrect)?q.researchCorrect:null,researchX:str(q.researchX,70)||'X',researchY:str(q.researchY,70)||'Y',researchGroup:str(q.researchGroup,80)||'Intervention',researchComparison:str(q.researchComparison,80)||'Comparison',researchReveal:str(q.researchReveal,5000),researchFigure:media(q.researchFigure),researchFigureAlt:str(q.researchFigureAlt,300),researchSource:str(q.researchSource,1000)};
 }
 export function researchProblem(q){
  const r=normalizeResearch(q);
@@ -29,7 +29,7 @@ export function researchProblem(q){
 }
 export function publicResearch(q){
  const r=normalizeResearch(q);
- return {researchKind:r.researchKind,researchContext:r.researchContext,researchConfidence:r.researchConfidence,researchGraded:r.researchGraded,researchOptions:r.researchOptions,researchClaims:r.researchClaims.map(c=>({text:c.text})),researchX:r.researchX,researchY:r.researchY,researchGroup:r.researchGroup,researchComparison:r.researchComparison};
+ return {researchKind:r.researchKind,researchParticipation:r.researchParticipation,researchContext:r.researchContext,researchConfidence:r.researchConfidence,researchGraded:r.researchGraded,researchOptions:r.researchOptions,researchClaims:r.researchClaims.map(c=>({text:c.text})),researchX:r.researchX,researchY:r.researchY,researchGroup:r.researchGroup,researchComparison:r.researchComparison};
 }
 export function normalizeResearchResponse(q,value){
  if(!value||typeof value!=='object'||Array.isArray(value)||researchProblem(q))return null;

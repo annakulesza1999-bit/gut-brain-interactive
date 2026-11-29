@@ -63,7 +63,7 @@ export function textLines(q) {
  return (typeof q?.body==='string'?q.body:'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).slice(0,100);
 }
 export function slideSources(q){return typeof q?.slideSources==='string'?q.slideSources.slice(0,2500):'';}
-export function slideLayout(q){return q?.slideLayout==='cover'?'cover':'content';}
+export function slideLayout(q){return ['cover','comparison','finding','homework'].includes(q?.slideLayout)?q.slideLayout:'content';}
 export function slideFigureLayout(q){return ['large','wide'].includes(q?.figureLayout)?q.figureLayout:'normal';}
 export function initialTextCount(q) {
  return q?.type==='text'?(q.revealMode==='step'?0:textLines(q).length):0;
@@ -83,7 +83,7 @@ export function safeFigurePointers(value){
  const groups=value.groups.slice(0,12).map(g=>Array.isArray(g)?g.slice(0,5).filter(p=>Array.isArray(p)&&p.length>=2&&p.length<=8&&p.every(pt=>Array.isArray(pt)&&pt.length===2&&pt.every(n=>Number.isFinite(n)&&n>=0&&n<=1))):[]);
  return groups.some(g=>g.length)?{aspect:value.aspect,groups}:undefined;
 }
-export function safeTextImages(value){return Array.isArray(value)?value.slice(0,4).map(x=>({media:safeMedia(x?.media),alt:typeof x?.alt==='string'?x.alt.slice(0,300):'',...(x?.role==='qr'?{role:'qr'}:{}),...(safeFigurePointers(x?.pointers)?{pointers:safeFigurePointers(x.pointers)}:{})})).filter(x=>x.media):[];}
+export function safeTextImages(value){return Array.isArray(value)?value.slice(0,4).map(x=>({media:safeMedia(x?.media),alt:typeof x?.alt==='string'?x.alt.slice(0,300):'',...(x?.role==='qr'?{role:'qr'}:{}),...(x?.hideCaption===true?{hideCaption:true}:{}),...(safeFigurePointers(x?.pointers)?{pointers:safeFigurePointers(x.pointers)}:{})})).filter(x=>x.media):[];}
 
 export const liveResultsEnabled=q=>q?.resultsMode!=='reveal';
 
