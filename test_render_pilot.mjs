@@ -40,13 +40,25 @@ test('production pilot fails closed and only admits authenticated sessions behin
  assert.equal((await ack(guest,'create_session',{customQuestions:qs,presenterSecret:'wrong'})).success,false);
  const created=await ack(presenter,'create_session',{customQuestions:qs,presenterSecret:secret,timerDuration:0});assert.ok(created.success,created.error);assert.equal(created.joinUrl,origin);
  const {sessionCode,inviteToken}=created;assert.equal((await ack(guest,'join_session',{sessionCode,nickname:'Guest'})).success,false);
- const joined=await Promise.all(phones.map((s,i)=>ack(s,'join_session',{sessionCode,nickname:'Tester '+i,inviteToken})));assert.ok(joined.every(r=>r.success));assert.equal(new Set(joined.map(r=>r.participant.id)).size,30);
- assert.ok(joined.every(r=>!('inviteToken'in r)&&!('trainerToken'in r)));assert.equal((await ack(guest,'get_session_state',{sessionCode})).success,false);
+ // Lose the first join acknowledgement, then reconnect from an independent transport.
+ const attempt=randomBytes(32).toString('hex');
+ const createdSeat=once(presenter,'participants_updated');
+ phones[0].emit('join_session',{sessionCode,nickname:'Tester 0',inviteToken,joinAttemptToken:attempt});
+ const [roster]=await createdSeat;assert.equal(roster.count,1);const originalId=roster.participants[0].id;
+ phones[0].disconnect();phones[0]=await connect();
+ assert.equal((await ack(guest,'join_session',{sessionCode,nickname:'Tester 0',joinAttemptToken:attempt})).success,false);
+ const recovered=await ack(phones[0],'join_session',{sessionCode,nickname:'Tester 0',inviteToken,joinAttemptToken:attempt});assert.ok(recovered.success&&recovered.resumed);assert.equal(recovered.participant.id,originalId);
+ const joined=[recovered,...await Promise.all(phones.slice(1).map((s,i)=>ack(s,'join_session',{sessionCode,nickname:'Tester '+(i+1),inviteToken})))];assert.ok(joined.every(r=>r.success));assert.equal(new Set(joined.map(r=>r.participant.id)).size,30);
+ assert.equal((await ack(presenter,'get_session_state',{sessionCode})).participantsCount,30);
+ assert.ok(joined.every(r=>!('inviteToken'in r)&&!('trainerToken'in r)&&!JSON.stringify(r.participants).includes(attempt)));assert.equal((await ack(guest,'get_session_state',{sessionCode})).success,false);
  const started=once(phones[0],'participant_question');presenter.emit('start_quiz',{sessionCode});const [q]=await started;assert.equal(q.correctAnswer,undefined);
  const submissions=await Promise.all(phones.map(s=>ack(s,'submit_answer',{sessionCode,questionIndex:0,selectedOption:1})));assert.ok(submissions.every(r=>r.success));
  const revealed=once(phones[0],'answer_revealed');presenter.emit('reveal_answer',{sessionCode});await revealed;
  const state=await ack(phones[0],'get_session_state',{sessionCode});assert.equal(state.participant.score,1);assert.equal(state.scorecard[0].points,1);assert.equal(state.inviteToken,undefined);
  assert.ok(!(await ack(guest,'join_session',{sessionCode,inviteToken,nickname:'Late guest'})).success);
+ // The exact earlier attempt can recover an existing seat even after admission closed.
+ phones[0].disconnect();phones[0]=await connect(headers,'connect',['polling']);const again=await ack(phones[0],'join_session',{sessionCode,inviteToken,joinAttemptToken:attempt,nickname:'Tester 0'});assert.ok(again.success&&again.resumed);assert.equal(again.participant.id,originalId);assert.equal(again.participant.score,1);
+ assert.ok(!(await ack(guest,'join_session',{sessionCode,inviteToken,joinAttemptToken:randomBytes(32).toString('hex'),nickname:'Tester 0'})).success);
  const arrived=once(phones[0],'participant_question');presenter.emit('next_question',{sessionCode,advance:true});await arrived;assert.ok((await Promise.all(phones.map(s=>ack(s,'submit_answer',{sessionCode,questionIndex:1,selectedOption:1})))).every(r=>r.success));let accidentalReveal=0;phones[0].on('answer_revealed',()=>accidentalReveal++);const next=once(phones[0],'participant_question');presenter.emit('next_question',{sessionCode,advance:true});const [end]=await next;assert.equal(end.index,2);assert.equal(accidentalReveal,0);assert.equal((await ack(phones[0],'get_session_state',{sessionCode})).participant.score,2);
  console.log('Verified restricted production startup, proxy policy and 30 authenticated clients using synthetic data, including silent scoring on skip.');
 });

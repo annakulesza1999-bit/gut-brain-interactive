@@ -13,7 +13,9 @@ export const socket = io(socketUrl, {
   reconnectionDelayMax: 5000,
   timeout: 10000,
   tryAllTransports: true,
-  transports: ['websocket', 'polling']
+  // Establish an ordinary HTTP connection before attempting a WebSocket upgrade.
+  // If a school firewall blocks upgrades, the existing polling connection remains usable.
+  transports: ['polling', 'websocket']
 });
 
 socket.on('connect', () => {

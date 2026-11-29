@@ -25,10 +25,11 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  await host.getByLabel('Presenter access secret').fill(secret);await host.getByRole('button',{name:'Continue to Trainer Dashboard'}).click();await host.getByRole('heading',{name:'Your live learning session'}).waitFor();
  await host.getByRole('button',{name:'QR Code',exact:true}).click();
  const link=await host.getByText(new RegExp('^http://127\\.0\\.0\\.1:'+port+'/\\?code=GM-[A-F0-9]+#invite=[a-f0-9]{64}$')).innerText();assert.ok(link.startsWith(url+'/?code='));
- // Force the guest onto HTTP polling by rejecting the WebSocket handshake.
+ // Establish polling and refuse the optional WebSocket upgrade.
+  let pollingResponses=0;guest.on('response',r=>{if(r.url().includes('transport=polling')&&r.ok())pollingResponses++;});
   await guest.routeWebSocket('**/socket.io/**',ws=>ws.close({code:1008,reason:'Synthetic WebSocket block'}));
   await guest.goto(link.split('#')[0]);
-  await guest.getByText('Connected to the server.',{exact:true}).waitFor();await guest.getByLabel('Nickname').fill('Not invited');await guest.getByRole('button',{name:'Join session'}).click();await guest.getByText('Invitation invalid, expired or joining is closed.',{exact:true}).waitFor();
+  await guest.getByText('Connected to the server.',{exact:true}).waitFor();await guest.getByLabel('Nickname').fill('Not invited');await guest.getByRole('button',{name:'Join session'}).click();await guest.getByText('Invitation invalid, expired or joining is closed.',{exact:true}).waitFor();assert.ok(pollingResponses>0,'Expected successful HTTP polling responses');
  await phone.goto(link);await phone.getByRole('heading',{name:'Join a session'}).waitFor();
   await phone.getByText('Connected to the server.',{exact:true}).waitFor();
   await phone.getByLabel('Nickname').fill('Blue Fox');
@@ -48,7 +49,11 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  await guest.goto(link);await guest.getByLabel('Nickname').fill('Late guest');await guest.getByRole('button',{name:'Join session'}).click();await guest.getByText('Invitation invalid, expired or joining is closed.',{exact:true}).waitFor();
  await host.getByRole('button',{name:'Next Question',exact:true}).click();await phone.getByRole('heading',{name:'Pilot question'}).waitFor();await phoneFit();await fitWidths('.gm-participant-content');await phone.getByRole('button',{name:/Correct/}).click();await phone.getByText('Answer submitted',{exact:false}).waitFor();await host.getByRole('button',{name:'Reveal Answer'}).click();
  const strip=phone.getByRole('button',{name:'Open personal scorecard'});await strip.getByText('1 point',{exact:true}).waitFor();await fitWidths('.gm-participant-content');await phone.reload();await strip.getByText('1 point',{exact:true}).waitFor();await strip.getByText('Blue Fox',{exact:true}).waitFor();await strip.getByText('Rank 1/1',{exact:true}).waitFor();
- await host.getByRole('button',{name:'Next Question',exact:true}).click();await phone.getByRole('heading',{name:'Skip without reveal'}).waitFor();await phone.getByRole('button',{name:/Correct/}).click();await phone.getByText('Answer submitted',{exact:false}).waitFor();assert.equal(await phone.locator('.gm-submitted-note').evaluate(e=>getComputedStyle(e).color),'rgb(22, 76, 80)');await phoneFit();await phone.setViewportSize({width:320,height:640});await phoneFit();await phone.setViewportSize({width:390,height:720});
+ // Network outage during slide transition: block polling and interrupt the active connection.
+ await studentContext.setOffline(true);
+ await host.getByRole('button',{name:'Next Question',exact:true}).click();
+ await studentContext.setOffline(false);
+ await phone.getByRole('heading',{name:'Skip without reveal'}).waitFor();await strip.getByText('1 point',{exact:true}).waitFor();await phone.getByRole('button',{name:/Correct/}).click();await phone.getByText('Answer submitted',{exact:false}).waitFor();assert.equal(await phone.locator('.gm-submitted-note').evaluate(e=>getComputedStyle(e).color),'rgb(22, 76, 80)');await phoneFit();await phone.setViewportSize({width:320,height:640});await phoneFit();await phone.setViewportSize({width:390,height:720});
  await host.getByRole('button',{name:'Next Question',exact:true}).click();await phone.getByRole('heading',{name:'Pilot ending'}).waitFor();await strip.getByText('2 points',{exact:true}).waitFor();
  await host.getByRole('button',{name:'Finish Quiz & Results',exact:true}).click();
  const finalHeading=host.getByRole('heading',{name:/Final Results & Performance Analytics/});await finalHeading.waitFor();assert.equal(await finalHeading.evaluate(e=>getComputedStyle(e).color),'rgb(3, 33, 56)');await host.getByText('Gut & Mind • Session',{exact:false}).waitFor();assert.equal(await host.getByText('Digi Warriors',{exact:false}).count(),0);

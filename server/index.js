@@ -458,7 +458,7 @@ io.on('connection', (socket) => {
   });
 
   // Anonymous per-session identities. No student accounts, real names or phone numbers.
-  socket.on('join_session', ({sessionCode,participantToken,nickname,inviteToken}={},callback)=>{
+  socket.on('join_session', ({sessionCode,participantToken,nickname,inviteToken,joinAttemptToken}={},callback)=>{
     const reply=typeof callback==='function'?callback:()=>{};
     if(typeof sessionCode!=='string')return reply({success:false,error:'Enter a session code.'});
     const code=sessionCode.toUpperCase().trim(),session=sessions.get(code);
@@ -467,6 +467,10 @@ io.on('connection', (socket) => {
     let p=participantFor(session,socket);
     if(!p&&participantToken)p=session.participants.find(x=>matchesToken(x.token,participantToken));
     if(!p&&participantToken)return reply({success:false,error:'This saved participation has expired. Join again.'});
+    // Recover a join whose acknowledgement was lost. This is a separate, secret
+    // per-tab credential; a nickname or invitation alone must never recover a seat.
+    const validAttempt=typeof joinAttemptToken==='string'&&/^[a-f0-9]{64}$/.test(joinAttemptToken);
+    if(!p&&validAttempt&&(!pilot||matchesToken(session.inviteToken,inviteToken)))p=session.participants.find(x=>matchesToken(x.joinAttemptToken,joinAttemptToken));
     const resumed=!!p;
     if(!p){
       if(pilot&&(!matchesToken(session.inviteToken,inviteToken)||session.status!=='ready'||session.admissionClosed))return reply({success:false,error:'Invitation invalid, expired or joining is closed.'});
@@ -477,7 +481,7 @@ io.on('connection', (socket) => {
       const taken=n=>session.participants.some(x=>x.name.toLowerCase()===n.toLowerCase());
       if(name&&taken(name))return reply({success:false,error:'That nickname is already taken. Choose another.'});
       if(!name){let suffix=number;do{name='Participant '+suffix++;}while(taken(name));}
-      p={id:'p-'+randomBytes(12).toString('hex'),token:token(),name,phone:'',score:0,previousRank:number,currentRank:number,rankDelta:0,connected:true,socketId:socket.id,answers:{}};
+      p={id:'p-'+randomBytes(12).toString('hex'),token:token(),joinAttemptToken:validAttempt?joinAttemptToken:undefined,name,phone:'',score:0,previousRank:number,currentRank:number,rankDelta:0,connected:true,socketId:socket.id,answers:{}};
       session.participants.push(p);
     }
     attachSocket(session,p,socket);

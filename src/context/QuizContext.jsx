@@ -16,6 +16,10 @@ const readToken=(kind,code)=>{const key=tokenKey(kind,code);if(memoryTokens.has(
 const saveToken=(kind,code,value)=>{const key=tokenKey(kind,code);memoryTokens.set(key,value||'');try{if(value)sessionStorage.setItem(key,value);else sessionStorage.removeItem(key);}catch{}};
 
 
+// A retry credential is generated before the first join, so loss of the server's
+// acknowledgement cannot create a second seat. It stays in the same browser tab.
+const joinAttemptFor=code=>{let key=readToken('joinAttempt',code);if(!key){key=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');saveToken('joinAttempt',code,key);}return key;};
+
 export function QuizProvider({ children }) {
   const [role, setRole] = useState(() => {const requested=new URLSearchParams(location.search).get('code');if(requested&&(localGet('dw_role')!=='participant'||localGet('dw_session_code')!==requested))return null;return localGet('dw_role') || null;});
   const [trainerName, setTrainerName] = useState(() => localGet('dw_trainer_name') || '');
@@ -458,15 +462,16 @@ export function QuizProvider({ children }) {
       const res={success:false,error:'Not connected yet. Check your internet connection, then try Join session again.'};
       setErrorMessage(res.error);callback?.(res);return;
     }
+    let joinAttemptToken;try{joinAttemptToken=joinAttemptFor(cleanCode);}catch{const res={success:false,error:'This browser cannot create a secure participation credential. Open the invitation in Safari, Chrome or Firefox.'};setErrorMessage(res.error);callback?.(res);return;}
     socket.timeout(12000).emit('join_session', {
       sessionCode: cleanCode,
-      nickname:cleanName||undefined,inviteToken,
+      nickname:cleanName||undefined,inviteToken,joinAttemptToken,
       participantToken:readToken('participant',cleanCode)
     }, (err,res) => {
       if(err){const failed={success:false,error:'The server did not respond. Keep this tab open, check your connection and try again.'};setErrorMessage(failed.error);callback?.(failed);return;}
       if (res && res.success) {
         setSessionCode(cleanCode);
-        saveToken('participant',cleanCode,res.participantToken);
+        saveToken('participant',cleanCode,res.participantToken);saveToken('joinAttempt',cleanCode,'');
         setParticipantName(res.participant?.name||'Participant');setScorecard(res.scorecard||[]);
         setParticipantPhone('');
         setRole('participant');setInviteToken('');
