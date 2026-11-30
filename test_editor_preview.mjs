@@ -133,8 +133,12 @@ test('actual local editor: no network session, save/reload, media, backup, impor
   await page.getByRole('button',{name:'+ 3D brain anatomy',exact:true}).click();
   assert.equal(await page.getByLabel('Anatomical view').inputValue(),'medial-left');
   await enabled(page.getByRole('button',{name:'Rotate left',exact:true}));
+  // Simulate atlas download failure, then recover with the real local asset.
+  const blockedAtlas='**/atlas/brain.glb';await page.route(blockedAtlas,route=>route.abort('failed'));
   await page.getByRole('button',{name:'Present this slide'}).click();
   const check=phone.getByRole('button',{name:'Check location',exact:true});await check.waitFor();
+  await phone.getByText('3D anatomy unavailable',{exact:true}).waitFor();assert.equal(await check.isEnabled(),false);
+  await page.unroute(blockedAtlas);await phone.getByRole('button',{name:'Retry',exact:true}).click();
   await enabled(phone.getByRole('button',{name:'Rotate left',exact:true}));
   await phone.getByRole('button',{name:'Sagittal reference',exact:true}).click();await phone.getByRole('img',{name:/Midsagittal illustration/}).waitFor();await page.screenshot({path:out+'/10-sagittal-reference.png'});await phone.getByRole('button',{name:'3D model',exact:true}).click();
   const canvas=phone.locator('canvas');await canvas.scrollIntoViewIfNeeded();
