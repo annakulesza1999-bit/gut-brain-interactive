@@ -2,14 +2,15 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { socket } from '../services/socket';
 import { soundFX } from '../services/soundEffects';
 import defaultQuestionsData from '../data/questions.json';
+import {readRecovery,saveRecovery,forgetRecovery,pruneRecoveries} from '../participantRecovery.js';
 
 const QuizContext = createContext();
 // Isolated rehearsal uses the same components without starting a network session.
 export function RehearsalProvider({value,children}){return <QuizContext.Provider value={value}>{children}</QuizContext.Provider>;}
 // Storage may be disabled in embedded/private browsers. Never crash the join page.
-const localGet=key=>{try{return localStorage.getItem(key);}catch{return null;}};
-const localSet=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
-const localRemove=key=>{try{localStorage.removeItem(key);}catch{}};
+const tabGet=key=>{try{return sessionStorage.getItem(key);}catch{return null;}};
+const tabSet=(key,value)=>{try{sessionStorage.setItem(key,value);}catch{}};
+const tabRemove=key=>{try{sessionStorage.removeItem(key);}catch{}};
 const tokenKey=(kind,code)=>'gm_session_'+kind+'_'+code;
 const memoryTokens=new Map();
 const readToken=(kind,code)=>{const key=tokenKey(kind,code);if(memoryTokens.has(key))return memoryTokens.get(key);try{return sessionStorage.getItem(key)||'';}catch{return '';}};
@@ -20,12 +21,16 @@ const saveToken=(kind,code,value)=>{const key=tokenKey(kind,code);memoryTokens.s
 // acknowledgement cannot create a second seat. It stays in the same browser tab.
 const joinAttemptFor=code=>{let key=readToken('joinAttempt',code);if(!key){key=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');saveToken('joinAttempt',code,key);}return key;};
 
+// Migrate only a legacy session that has a matching credential in this tab.
+function restoreTab(){let role=tabGet('dw_role'),code=tabGet('dw_session_code');try{if(!role){const oldRole=localStorage.getItem('dw_role'),oldCode=localStorage.getItem('dw_session_code');if(['trainer','participant'].includes(oldRole)&&oldCode&&readToken(oldRole,oldCode)){role=oldRole;code=oldCode;}}}catch{}const requested=new URLSearchParams(location.search).get('code');if(!['trainer','participant'].includes(role)||!code||!readToken(role,code)||(requested&&(role!=='participant'||code!==requested)))return {role:null,code:''};return {role,code};}
+
 export function QuizProvider({ children }) {
-  const [role, setRole] = useState(() => {const requested=new URLSearchParams(location.search).get('code');if(requested&&(localGet('dw_role')!=='participant'||localGet('dw_session_code')!==requested))return null;return localGet('dw_role') || null;});
-  const [trainerName, setTrainerName] = useState(() => localGet('dw_trainer_name') || '');
-  const [participantName, setParticipantName] = useState(() => localGet('dw_participant_name') || '');
+  const [initialTab]=useState(restoreTab);
+  const [role,setRole]=useState(initialTab.role);
+  const [trainerName, setTrainerName] = useState(() => tabGet('dw_trainer_name') || '');
+  const [participantName, setParticipantName] = useState(() => tabGet('dw_participant_name') || '');
   const [participantPhone, setParticipantPhone] = useState('');
-  const [sessionCode, setSessionCode] = useState(() => localGet('dw_session_code') || '');
+  const [sessionCode,setSessionCode]=useState(initialTab.code);
   
   const [inviteToken,setInviteToken]=useState('');
   const [sessionStatus, setSessionStatus] = useState('ready'); // 'ready' | 'running' | 'paused' | 'finished'
@@ -71,18 +76,20 @@ export function QuizProvider({ children }) {
   const [connected, setConnected] = useState(socket.connected);
   const [serverInfo, setServerInfo] = useState({ ip: 'localhost', joinUrl: window.location.origin });
   const [errorMessage, setErrorMessage] = useState(null);
+  const [recoveryNotice,setRecoveryNotice]=useState('');
+  useEffect(()=>{pruneRecoveries();},[]);
 
-  // Sync to localStorage
+  // Keep active identity and session metadata isolated to this tab
   useEffect(() => {
-    if (role) localSet('dw_role', role);
-    else localRemove('dw_role');
+    if (role) tabSet('dw_role', role);
+    else tabRemove('dw_role');
   }, [role]);
 
   useEffect(() => {
-    if (trainerName) localSet('dw_trainer_name', trainerName);
-    if (participantName) localSet('dw_participant_name', participantName);
-    localRemove('dw_participant_phone');
-    if (sessionCode) localSet('dw_session_code', sessionCode);
+    if (trainerName) tabSet('dw_trainer_name', trainerName);
+    if (participantName) tabSet('dw_participant_name', participantName);
+    tabRemove('dw_participant_phone');
+    if (sessionCode) tabSet('dw_session_code', sessionCode);
   }, [trainerName, participantName, participantPhone, sessionCode]);
 
   // Fetch initial server info
@@ -163,7 +170,7 @@ export function QuizProvider({ children }) {
         if (res.wordCloudWords) {
           setWordCloudWords(res.wordCloudWords);
         }
-      }else if(res?.success===false){setErrorMessage(res.error||'Session expired. Join again.');if(['Session not active','Session authentication required.','Leave your current session first.'].includes(res.error)){setRole(null);setSessionCode('');localRemove('dw_session_code');}}
+      }else if(res?.success===false){setErrorMessage(res.error||'Session expired. Join again.');if(['Session not active','Session authentication required.','Leave your current session first.'].includes(res.error)){if(res.error!=='Leave your current session first.'){saveToken(role,sessionCode,'');if(role==='participant')forgetRecovery(sessionCode);}setRole(null);setSessionCode('');tabRemove('dw_session_code');}}
     });
   }, [sessionCode, role, applyActivityUI, clearAnswerAttempt]);
 
@@ -300,6 +307,8 @@ export function QuizProvider({ children }) {
 
     const handleSessionsCleared = (data) => {
       if(data?.sessionCode&&data.sessionCode!==sessionCode)return;
+      if(role==='participant'){forgetRecovery(sessionCode);saveToken('participant',sessionCode,'');saveToken('joinAttempt',sessionCode,'');}
+      if(role==='trainer')saveToken('trainer',sessionCode,'');
       resetToHome();setErrorMessage(data?.reason==='closed'?'The presenter closed this session. Open a new invitation to join again.':'This session has expired. Ask the presenter for a new invitation.');
     };
 
@@ -456,7 +465,7 @@ export function QuizProvider({ children }) {
     socket.emit('toggle_topic_visibility', { sessionCode });
   }, [sessionCode]);
 
-  const joinSession = useCallback(({ code, name, phone,inviteToken }, callback) => {
+  const joinSession = useCallback(({ code, name, phone,inviteToken,remember=false,resumeSaved=false }, callback) => {
     setErrorMessage(null);
     const cleanCode = (code || '').toUpperCase().trim();
     const cleanName = (name || '').trim();
@@ -466,16 +475,19 @@ export function QuizProvider({ children }) {
       const res={success:false,error:'Not connected yet. Check your internet connection, then try Join session again.'};
       setErrorMessage(res.error);callback?.(res);return;
     }
+    const saved=resumeSaved?readRecovery(cleanCode):null;
+    if(resumeSaved&&!saved){const res={success:false,error:'No valid saved participation. Open your original invitation to join.'};setErrorMessage(res.error);callback?.(res);return;}
     let joinAttemptToken;try{joinAttemptToken=joinAttemptFor(cleanCode);}catch{const res={success:false,error:'This browser cannot create a secure participation credential. Open the invitation in Safari, Chrome or Firefox.'};setErrorMessage(res.error);callback?.(res);return;}
     socket.timeout(12000).emit('join_session', {
       sessionCode: cleanCode,
       nickname:cleanName||undefined,inviteToken,joinAttemptToken,
-      participantToken:readToken('participant',cleanCode)
+      participantToken:saved?.token||readToken('participant',cleanCode)
     }, (err,res) => {
       if(err){const failed={success:false,error:'The server did not respond. Keep this tab open, check your connection and try again.'};setErrorMessage(failed.error);callback?.(failed);return;}
       if (res && res.success) {
         setSessionCode(cleanCode);
         saveToken('participant',cleanCode,res.participantToken);saveToken('joinAttempt',cleanCode,'');
+        setRecoveryNotice('');if(remember||resumeSaved){if(!saveRecovery(cleanCode,res.participantToken,res.sessionExpiresAt))setRecoveryNotice('This browser could not save participation for reopening. Keep this tab open.');}
         setParticipantName(res.participant?.name||'Participant');setScorecard(res.scorecard||[]);
         setParticipantPhone('');
         setRole('participant');setInviteToken('');
@@ -491,7 +503,7 @@ export function QuizProvider({ children }) {
         setSelectedOption(res.selectedOption??null);
         if (callback) callback(res);
       } else {
-        if(res?.error==='This saved participation has expired. Join again.')saveToken('participant',cleanCode,'');
+        if(['This saved participation has expired. Join again.','Invitation invalid or expired.','Session not found.'].includes(res?.error)){saveToken('participant',cleanCode,'');if(resumeSaved)forgetRecovery(cleanCode);}
         setErrorMessage(res?.error || 'Unable to join session');
         if (callback) callback(res);
       }
@@ -554,7 +566,7 @@ export function QuizProvider({ children }) {
   }, [sessionCode]);
 
   const resetToHome = useCallback(() => {
-    clearAnswerAttempt();setErrorMessage(null);
+    clearAnswerAttempt();setErrorMessage(null);setRecoveryNotice('');
     setRole(null);
     setTrainerName('');
     setParticipantName('');
@@ -570,11 +582,11 @@ export function QuizProvider({ children }) {
     setIsAnswerSubmitted(false);
     setLastAnswerResult(null);
     setRevealData(null);setBrainFeedback(null);setLiveResults(null);
-    localRemove('dw_role');
-    localRemove('dw_trainer_name');
-    localRemove('dw_participant_name');
-    localRemove('dw_participant_phone');
-    localRemove('dw_session_code');
+    tabRemove('dw_role');
+    tabRemove('dw_trainer_name');
+    tabRemove('dw_participant_name');
+    tabRemove('dw_participant_phone');
+    tabRemove('dw_session_code');
   }, [clearAnswerAttempt]);
 
   const closeSession=useCallback(()=>new Promise(resolve=>{
@@ -701,7 +713,7 @@ export function QuizProvider({ children }) {
       liveAnswerCount,
       connected,
       serverInfo,inviteToken,
-      errorMessage,
+      errorMessage,recoveryNotice,
       setErrorMessage,
       createSession,
       reconnectTrainer,

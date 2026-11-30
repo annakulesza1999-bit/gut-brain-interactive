@@ -10,7 +10,7 @@ import {launchProblem,blankSlide} from '../../presentations.js';
 export default function TrainerLogin({ onBack }) {
   const { createSession, reconnectTrainer, errorMessage,serverInfo } = useQuiz();
   const [presenterSecret,setPresenterSecret]=useState('');
-  const [name, setName] = useState(() => localStorage.getItem('dw_trainer_name') || '');
+  const [name, setName] = useState(() => {try{return sessionStorage.getItem('dw_trainer_name')||'';}catch{return '';}});
   const library=usePresentationLibrary();
   const [fallbackSettings,setFallbackSettings]=useState({timerDuration:30,speedBonus:false,showTopic:false});
   const settings=library.active?.content.settings||fallbackSettings;
