@@ -362,6 +362,7 @@ io.on('connection', (socket) => {
         questions: questionSet,
         participants: [],
         completedQuestions: [],
+        pastActivityIndices: new Set(),
         qaQuestions: [],
         wordCloudSubmissions: {},
         curveSubmissions: {},
@@ -456,7 +457,7 @@ io.on('connection', (socket) => {
         currentQuestion: currQ ? { index: session.currentQuestionIndex, total: session.questions.length, ...currQ } : null,
         liveAnswerCount: {
           answeredCount: completionCount(session),
-          totalParticipants: session.participants.length
+          totalParticipants: eligibleCount(session)
         },
         liveResults:liveSnapshot(session),
         analytics
@@ -563,6 +564,7 @@ io.on('connection', (socket) => {
 
     io.to(session.code).emit('quiz_started', {
       sessionStatus: 'running',
+      liveAnswerCount:completionPayload(session),
       currentQuestionIndex: 0,
       totalQuestions: session.questions.length,
       timerDuration: session.timerDuration,
@@ -599,6 +601,7 @@ io.on('connection', (socket) => {
   function autoCloseQuestion(session,showReveal=true) {
     if(session.questionState==='revealed')return;
     session.questionState = 'revealed';
+    session.pastActivityIndices.add(session.currentQuestionIndex);
     const index=session.currentQuestionIndex,q0=session.questions[index];
     if(['pointmap','matching','research','brain'].includes(q0?.type))for(const entry of session.spatialSubmissions?.[index]||[]){const p=session.participants.find(p=>p.id===entry.participantId);if(!p||p.answers[index])continue;const result=scoreWithPolicy(q0,q0.type==='pointmap'?scoreMap(q0,entry.point):q0.type==='research'?scoreResearch(q0,entry.response):q0.type==='brain'?scoreBrain(q0,entry.response):scoreMatch(q0,entry.selection));Object.assign(entry,result);p.score+=result.pointsEarned;p.answers[index]={...result,selectedOption:null,spatial:true,responseTimeMs:entry.responseTimeMs};}
     if(['mcq','sequence'].includes(q0?.type||'mcq'))for(const p of session.participants){
@@ -771,6 +774,7 @@ io.on('connection', (socket) => {
       session.completedQuestions.push(session.currentQuestionIndex);
     }
 
+    session.pastActivityIndices.add(session.currentQuestionIndex);
     const nextIndex = session.currentQuestionIndex + 1;
 
     if (nextIndex >= session.questions.length) {
@@ -813,6 +817,7 @@ io.on('connection', (socket) => {
 
       io.to(session.code).emit('question_changed', {
         currentQuestionIndex: nextIndex,
+        liveAnswerCount:completionPayload(session),
         totalQuestions: session.questions.length,
         activeDuration:session.timeRemaining,activityUI:{textVisible:session.textVisible||0,thumbs:thumbsState(session)}
       });
@@ -828,6 +833,7 @@ io.on('connection', (socket) => {
     if (!session || session.trainerSocketId!==socket.id) return;
     if (!Number.isInteger(questionIndex)||questionIndex < 0 || questionIndex >= session.questions.length) return;
 
+    if(session.currentQuestionIndex!==questionIndex&&session.status!=='ready')session.pastActivityIndices.add(session.currentQuestionIndex);
     session.currentQuestionIndex = questionIndex;
     session.questionState = 'active';
     session.questionStartTime = Date.now();
@@ -854,6 +860,7 @@ io.on('connection', (socket) => {
 
     io.to(session.code).emit('question_changed', {
       currentQuestionIndex: questionIndex,
+      liveAnswerCount:completionPayload(session),
       totalQuestions: session.questions.length,
       activeDuration:session.timeRemaining,activityUI:{textVisible:session.textVisible||0,thumbs:thumbsState(session)}
     });
@@ -894,6 +901,7 @@ io.on('connection', (socket) => {
     session.currentQuestionIndex = 0;
     session.questionState = 'active';
     session.completedQuestions = [];
+    session.pastActivityIndices.clear();
     session.curveSubmissions = {};
     session.spatialSubmissions = {};
     session.wordCloudSubmissions = {};

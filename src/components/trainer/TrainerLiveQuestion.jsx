@@ -97,7 +97,7 @@ export default function TrainerLiveQuestion() {
   ];
 
   const qSeed = (currentQuestion?.id || (currentQuestionIndex + 1)) * 7;
-  const totalParticipantsCount = participants.length || liveAnswerCount.totalParticipants;
+  const totalParticipantsCount = liveAnswerCount.totalParticipants ?? participants.length;
   const answeredCount = liveAnswerCount.answeredCount;
   const isRevealed = questionState === 'revealed' || questionState === 'closed';
   const showResults=isRevealed||liveResultsEnabled(currentQuestion),liveData=liveResults?.questionIndex===currentQuestionIndex?liveResults.data:null,result=isRevealed?revealData:showResults?liveData:null;

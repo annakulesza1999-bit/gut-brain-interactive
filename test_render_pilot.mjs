@@ -80,7 +80,7 @@ test('production pilot fails closed and only admits authenticated sessions behin
  secondHost.emit('jump_to_question',{sessionCode:secondCode,questionIndex:0});assert.equal((await ack(secondHost,'get_session_state',{sessionCode:secondCode})).currentQuestionIndex,0);
  assert.equal((await ack(late,'submit_answer',{sessionCode:secondCode,questionIndex:0,selectedOption:1})).success,false);
  assert.equal((await ack(lateOther,'submit_answer',{sessionCode:secondCode,questionIndex:0,selectedOption:1})).success,false);
- const prior=(await ack(secondHost,'get_session_state',{sessionCode:secondCode})).analytics.questionAnalytics[0];assert.equal(prior.totalParticipants,1);assert.equal(prior.correctCount,1);assert.equal(prior.accuracyPct,100);
+ const prior=(await ack(secondHost,'get_session_state',{sessionCode:secondCode})).analytics.questionAnalytics[0];assert.equal(prior.totalParticipants,1);assert.equal(prior.correctCount,1);assert.equal(prior.accuracyPct,100);assert.equal((await ack(secondHost,'get_session_state',{sessionCode:secondCode})).liveAnswerCount.totalParticipants,1);
  secondHost.emit('jump_to_question',{sessionCode:secondCode,questionIndex:1});assert.equal((await ack(secondHost,'get_session_state',{sessionCode:secondCode})).currentQuestionIndex,1);
  assert.ok((await ack(late,'submit_answer',{sessionCode:secondCode,questionIndex:1,selectedOption:1})).success);
  secondHost.emit('reveal_answer',{sessionCode:secondCode});assert.equal((await ack(secondHost,'get_session_state',{sessionCode:secondCode})).questionState,'revealed');

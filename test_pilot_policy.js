@@ -18,6 +18,7 @@ test('private admission stays open until finish or expiry, missed activities rem
  const now=1000000,life=21600000,s={createdAt:now,status:'ready',currentQuestionIndex:0,completedQuestions:[],questionState:'active'};
  assert.equal(admissionOpen(s,now,life),true);assert.deepEqual(missedAtJoin(s),[]);
  for(const status of ['running','paused']){s.status=status;assert.equal(admissionOpen(s,now,life),true);s.currentQuestionIndex=4;s.completedQuestions=[0,1,2,3,6];assert.deepEqual(missedAtJoin(s),[0,1,2,3,6]);s.questionState='revealed';assert.deepEqual(missedAtJoin(s),[0,1,2,3,4,6]);s.questionState='active';}
+ s.pastActivityIndices=new Set([7]);assert.deepEqual(missedAtJoin(s),[0,1,2,3,6,7]);
  const p={missedSlides:missedAtJoin(s)};assert.equal(eligibleForActivity(p,2),false);assert.equal(eligibleForActivity(p,4),true);assert.equal(eligibleForActivity(p,6),false);
  s.status='finished';assert.equal(admissionOpen(s,now,life),false);s.status='running';assert.equal(admissionOpen(s,now+life,life),false);
 });

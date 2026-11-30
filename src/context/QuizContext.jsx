@@ -71,7 +71,7 @@ export function QuizProvider({ children }) {
   const [revealData, setRevealData] = useState(null);
   const [brainFeedback,setBrainFeedback]=useState(null);
   const [liveResults,setLiveResults]=useState(null);
-  const [liveAnswerCount, setLiveAnswerCount] = useState({ answeredCount: 0, totalParticipants: 0 });
+  const [liveAnswerCount, setLiveAnswerCount] = useState({ answeredCount: 0, totalParticipants: null });
   
   // Server connection info
   const [connected, setConnected] = useState(socket.connected);
@@ -205,7 +205,7 @@ export function QuizProvider({ children }) {
       setLastAnswerResult(null);
       setRevealData(null);setBrainFeedback(null);setLiveResults(null);
       setQuestionStartTime(Date.now());
-      setLiveAnswerCount({answeredCount:0,totalParticipants:0});
+      setLiveAnswerCount(data.liveAnswerCount||{answeredCount:0,totalParticipants:null});
       if (data.question) {
         setCurrentQuestion(data.question);
       }
@@ -245,7 +245,7 @@ export function QuizProvider({ children }) {
       setIsAnswerSubmitted(false);
       setLastAnswerResult(null);
       setRevealData(null);setBrainFeedback(null);setLiveResults(null);
-      setLiveAnswerCount({answeredCount:0,totalParticipants:0});
+      setLiveAnswerCount(data.liveAnswerCount||{answeredCount:0,totalParticipants:null});
       setWordCloudWords([]);
     };
 

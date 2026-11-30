@@ -50,6 +50,6 @@ export function admissionOpen(session,now,lifetimeMs){
 export function missedAtJoin(session){
  if(session.status==='ready')return [];
  const i=session.currentQuestionIndex;
- return [...new Set([...Array.from({length:i},(_,j)=>j),...(session.completedQuestions||[]),...(session.questionState==='active'?[]:[i])])].sort((a,b)=>a-b);
+ return [...new Set([...Array.from({length:i},(_,j)=>j),...(session.completedQuestions||[]),...(session.pastActivityIndices||[]),...(session.questionState==='active'?[]:[i])])].sort((a,b)=>a-b);
 }
 export function eligibleForActivity(participant,index){return !(participant.missedSlides||[]).includes(index);}
