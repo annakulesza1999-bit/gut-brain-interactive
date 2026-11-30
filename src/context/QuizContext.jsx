@@ -346,6 +346,9 @@ export function QuizProvider({ children }) {
     socket.on('qa_questions_updated', handleQAUpdated);
     socket.on('word_cloud_updated', handleWordCloudUpdated);
 
+    // The transport can connect between the initial render and this effect.
+    // Always reconcile the displayed connection status after installing listeners.
+    setConnected(socket.connected);
     if (socket.connected) {
       syncStateWithServer();
     }

@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:net';
+import {createServer as createHttpServer,request} from 'node:http';
 import {once} from 'node:events';
 import {pathToFileURL} from 'node:url';
 import {randomBytes} from 'node:crypto';
 const {chromium,webkit,firefox}=await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
-test('private pilot: actual presenter and independent phones, invite, nickname, start lock, points and reconnect', {timeout:90000},async t=>{
+test('private pilot: actual presenter and independent phones, invite, nickname, start lock, points and reconnect', {timeout:150000},async t=>{
  const listener=createServer();listener.listen(0,'127.0.0.1');await once(listener,'listening');const port=listener.address().port;await new Promise(r=>listener.close(r));
  const url='http://127.0.0.1:'+port,secret=randomBytes(32).toString('hex');
  const server=spawn(process.execPath,['server/index.js'],{env:{...process.env,NODE_ENV:'test',PORT:String(port),GM_PILOT_TEST:'1',GM_PUBLIC_ORIGIN:url,GM_PRESENTER_SECRET:secret},stdio:['ignore','pipe','pipe']});t.after(()=>server.kill());
@@ -17,6 +18,13 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  const studentContext=await browser.newContext({viewport:{width:390,height:720},...(process.env.GM_BROWSER==='firefox'?{}:{isMobile:true}),hasTouch:true}),phone=await studentContext.newPage();
  const guestContext=await browser.newContext({viewport:{width:390,height:720}}),guest=await guestContext.newPage();
  const errors=[];for(const p of [host,phone,guest])p.on('pageerror',e=>errors.push(e.message));
+ // Actual loopback HTTP proxy (synthetic only), refusing all WebSocket upgrades.
+ // Forward the canonical test origin to the protected upstream server.
+ let rejectedUpgrades=0,pollingResponses=0;
+ const proxy=createHttpServer((req,res)=>{const h={...req.headers,host:new URL(url).host};if(h.origin)h.origin=url;const upstream=request(url+req.url,{method:req.method,headers:h},r=>{if(req.url.includes('transport=polling')&&r.statusCode===200)pollingResponses++;res.writeHead(r.statusCode,r.headers);r.pipe(res);});upstream.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});req.pipe(upstream);});
+ proxy.on('upgrade',(req,s)=>{rejectedUpgrades++;s.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n'.replaceAll('\\r','\r').replaceAll('\\n','\n'));});
+ proxy.listen(0,'127.0.0.1');await once(proxy,'listening');const guestOrigin='http://127.0.0.1:'+proxy.address().port;t.after(()=>{proxy.closeAllConnections();proxy.close();});
+ const diagnostics=[];guest.on('console',m=>{if(/\\[Socket\\]/.test(m.text()))diagnostics.push(m.text().replace(/ID: .*/,'ID: [redacted]'));});guest.on('response',r=>{if(r.url().includes('/socket.io/'))diagnostics.push('socket HTTP '+r.status());});guest.on('requestfailed',r=>{if(r.url().includes('/socket.io/'))diagnostics.push('socket request '+r.failure()?.errorText);});
  const qs=[{id:1,type:'text',question:'Pilot introduction',body:'Synthetic testing only.',revealMode:'all',options:[],correctAnswer:null},{id:2,type:'mcq',question:'Pilot question',options:['Wrong','Correct'],correctAnswer:1},{id:3,type:'mcq',question:'Skip without reveal',options:['Wrong','Correct'],correctAnswer:1},{id:4,type:'text',question:'Pilot ending',body:'Thank you.',revealMode:'all',options:[],correctAnswer:null}].map(q=>({...q,scoringMode:'simple',timerSeconds:0}));
  await host.goto(url);await host.getByRole('button',{name:'Open presenter studio'}).click();await host.getByLabel('Presenter name').fill('Pilot presenter');assert.equal(await host.getByLabel('Presenter name').evaluate(el=>getComputedStyle(el).color),'rgb(3, 33, 56)');await host.getByLabel('Presenter access secret').fill('wrong');
  await host.locator('input[type=file][accept=".json,application/json"]').setInputFiles({name:'pilot-fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'gut-mind-presentation',schemaVersion:1,content:{title:'Synthetic pilot fixture',questions:qs,settings:{timerDuration:0}},history:[]}))});
@@ -25,11 +33,12 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  await host.getByLabel('Presenter access secret').fill(secret);await host.getByRole('button',{name:'Continue to Trainer Dashboard'}).click();await host.getByRole('heading',{name:'Your live learning session'}).waitFor();
  await host.getByRole('button',{name:'QR Code',exact:true}).click();
  const link=await host.getByText(new RegExp('^http://127\\.0\\.0\\.1:'+port+'/\\?code=GM-[A-F0-9]+#invite=[a-f0-9]{64}$')).innerText();assert.ok(link.startsWith(url+'/?code='));
- // Establish polling and refuse the optional WebSocket upgrade.
-  let pollingResponses=0;guest.on('response',r=>{if(r.url().includes('transport=polling')&&r.ok())pollingResponses++;});
-  await guest.routeWebSocket('**/socket.io/**',ws=>ws.close({code:1008,reason:'Synthetic WebSocket block'}));
-  await guest.goto(link.split('#')[0]);
-  await guest.getByText('Connected to the server.',{exact:true}).waitFor();await guest.getByLabel('Nickname').fill('Not invited');await guest.getByRole('button',{name:'Join session'}).click();await guest.getByText('Invitation invalid, expired or joining is closed.',{exact:true}).waitFor();assert.ok(pollingResponses>0,'Expected successful HTTP polling responses');
+ // Missing invitation must be rejected even on a network that permits only polling.
+  const guestLink=link.replace(url,guestOrigin);
+  await guest.goto(guestLink.split('#')[0]);
+  try{await guest.getByText('Connected to the server.',{exact:true}).waitFor({timeout:20000});}catch(e){console.error('Polling diagnostics:',JSON.stringify({pollingResponses,rejectedUpgrades,diagnostics,errors}));throw e;}
+  await guest.getByLabel('Nickname').fill('Not invited');await guest.getByRole('button',{name:'Join session'}).click();await guest.getByText('Invitation invalid, expired or joining is closed.',{exact:true}).waitFor();assert.ok(pollingResponses>0,'Expected successful HTTP polling responses');
+  await guest.waitForTimeout(500);assert.ok(rejectedUpgrades>0,'Expected a real rejected WebSocket upgrade');
  await phone.goto(link);await phone.getByRole('heading',{name:'Join a session'}).waitFor();
   await phone.getByText('Connected to the server.',{exact:true}).waitFor();
   await phone.getByLabel('Nickname').fill('Blue Fox');
@@ -46,12 +55,14 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  await phone.getByRole('heading',{name:'Pilot introduction'}).waitFor();
  async function phoneFit(){const m=await phone.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,header:document.querySelector('.gm-mobile-header').getBoundingClientRect().height,body:document.querySelector('.gm-participant-content').getBoundingClientRect().width}));assert.ok(m.scroll<=m.width+1,JSON.stringify(m));assert.ok(m.header<=56,JSON.stringify(m));assert.ok(m.body>=m.width-2,JSON.stringify(m));}await phoneFit();await fitWidths('.gm-participant-content');await phone.setViewportSize({width:320,height:640});await phoneFit();await phone.setViewportSize({width:390,height:720});
  await host.getByRole('button',{name:'Full screen',exact:true}).click();await host.locator('.gm-live-fullscreen').waitFor();const bounds=await host.locator('.gm-slide-viewport').evaluate(e=>({w:e.clientWidth,h:e.clientHeight,vw:innerWidth,vh:innerHeight}));assert.ok(bounds.w>=bounds.vw-2&&bounds.h>=bounds.vh-2,JSON.stringify(bounds));await host.mouse.move(500,300);await host.waitForFunction(()=>getComputedStyle(document.querySelector('.gm-live-toolbar')).opacity==='0');await host.mouse.move(510,310);await host.waitForFunction(()=>getComputedStyle(document.querySelector('.gm-live-toolbar')).opacity==='1');await host.getByRole('button',{name:'Exit full screen',exact:true}).click();
- await guest.goto(link);await guest.getByLabel('Nickname').fill('Late guest');await guest.getByRole('button',{name:'Join session'}).click();await guest.getByText('Invitation invalid, expired or joining is closed.',{exact:true}).waitFor();
+ await guest.goto(guestLink);await guest.getByLabel('Nickname').fill('Late guest');await guest.getByRole('button',{name:'Join session'}).click();await guest.getByText('Invitation invalid, expired or joining is closed.',{exact:true}).waitFor();
  await host.getByRole('button',{name:'Next Question',exact:true}).click();await phone.getByRole('heading',{name:'Pilot question'}).waitFor();await phoneFit();await fitWidths('.gm-participant-content');await phone.getByRole('button',{name:/Correct/}).click();await phone.getByText('Answer submitted',{exact:false}).waitFor();await host.getByRole('button',{name:'Reveal Answer'}).click();
  const strip=phone.getByRole('button',{name:'Open personal scorecard'});await strip.getByText('1 point',{exact:true}).waitFor();await fitWidths('.gm-participant-content');await phone.reload();await strip.getByText('1 point',{exact:true}).waitFor();await strip.getByText('Blue Fox',{exact:true}).waitFor();await strip.getByText('Rank 1/1',{exact:true}).waitFor();
  // Network outage during slide transition: block polling and interrupt the active connection.
  await studentContext.setOffline(true);
  await host.getByRole('button',{name:'Next Question',exact:true}).click();
+ await host.getByRole('heading',{name:'Skip without reveal'}).waitFor();
+ await delay(800);
  await studentContext.setOffline(false);
  await phone.getByRole('heading',{name:'Skip without reveal'}).waitFor();await strip.getByText('1 point',{exact:true}).waitFor();await phone.getByRole('button',{name:/Correct/}).click();await phone.getByText('Answer submitted',{exact:false}).waitFor();assert.equal(await phone.locator('.gm-submitted-note').evaluate(e=>getComputedStyle(e).color),'rgb(22, 76, 80)');await phoneFit();await phone.setViewportSize({width:320,height:640});await phoneFit();await phone.setViewportSize({width:390,height:720});
  await host.getByRole('button',{name:'Next Question',exact:true}).click();await phone.getByRole('heading',{name:'Pilot ending'}).waitFor();await strip.getByText('2 points',{exact:true}).waitFor();
