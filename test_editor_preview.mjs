@@ -149,6 +149,16 @@ test('actual local editor: no network session, save/reload, media, backup, impor
   assert.equal(await phone.getByLabel('Show highlighted structures through surrounding anatomy').isChecked(),true);
   await phone.getByLabel('Show highlighted structures through surrounding anatomy').uncheck();await phone.getByLabel('Show highlighted structures through surrounding anatomy').check();
   await page.screenshot({path:out+'/08-medial-brain-feedback.png'});
+  // The actual anterior-pituitary wording enables the fixed-view alternative.
+  await page.getByRole('button',{name:'Edit current slide'}).click();await page.getByRole('button',{name:'+ 3D brain anatomy',exact:true}).click();
+  // Use the existing editor fields for the synthetic copy; no real presentation data enters CI.
+  await page.getByLabel('Question / slide title').fill('Locate the anterior pituitary');
+  // Select the real atlas target, not a new answer key.
+  await page.getByRole('button',{name:'Present this slide'}).click();
+  await phone.getByRole('button',{name:'Use lightweight 2D anatomical map'}).click();
+  const flatMap=phone.getByRole('img',{name:'Interactive fixed anatomical atlas projection'});await flatMap.waitFor();
+  const {sample}=await import('./scripts/projection-test-helper.mjs');const pick2=sample('detail',10),flatBox=await flatMap.boundingBox();await flatMap.click({position:{x:pick2.x*flatBox.width,y:pick2.y*flatBox.height}});
+  await enabled(phone.getByRole('button',{name:'Check location',exact:true}));await page.screenshot({path:out+'/13-flat-anatomy.png'});
   // A real midsagittal map, independent of WebGL picking.
   await page.getByRole('button',{name:'Edit current slide'}).click();await page.getByRole('button',{name:'+ 3D brain anatomy',exact:true}).click();
   await page.getByLabel('Anatomical view').selectOption('sagittal-map');

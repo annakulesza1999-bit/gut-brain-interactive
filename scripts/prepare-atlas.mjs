@@ -17,3 +17,5 @@ if(!existing||!verify(existing)){
 }
 for(const name of ['draco_decoder.js','draco_decoder.wasm','draco_wasm_wrapper.js'])await copyFile(path.join(root,'node_modules','three','examples','jsm','libs','draco','gltf',name),path.join(dir,'draco',name));
 console.log('Pinned atlas and local decoder prepared. Run the reviewed build only after security review.');
+
+await import('./prepare-atlas-projection.mjs');
