@@ -24,10 +24,9 @@ export default function QAWallModal({
   participantPhone = ''
 }) {
   const [newQuestionText, setNewQuestionText] = useState('');
+  const [submitting,setSubmitting]=useState(false),[submitError,setSubmitError]=useState('');
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [filterMode, setFilterMode] = useState('popular'); // 'popular' | 'recent' | 'unanswered'
-
-  if (!isOpen) return null;
 
   const sortedQuestions = useMemo(() => {
     let list = [...(qaQuestions || [])];
@@ -42,21 +41,19 @@ export default function QAWallModal({
       return list.sort((a, b) => b.timestamp - a.timestamp);
     }
   }, [qaQuestions, filterMode]);
+  if(!isOpen)return null;
 
   const handlePostQuestion = (e) => {
     e.preventDefault();
-    if (!newQuestionText.trim() || !sessionCode) return;
-
-    soundEngine.playPop();
-    socket.emit('post_qa_question', {
-      sessionCode,
-      text: newQuestionText.trim(),
-      authorName: isAnonymous ? 'Anonymous' : (participantName || 'Participant'),
-      authorPhone: participantPhone,
-      isAnonymous
+    if(!newQuestionText.trim()||!sessionCode||submitting)return;
+    setSubmitError('');
+    if(!socket.connected||navigator.onLine===false){setSubmitError('Not connected. Your question is preserved; reconnect and try again.');return;}
+    setSubmitting(true);
+    socket.timeout(8000).emit('post_qa_question',{sessionCode,text:newQuestionText.trim(),authorName:'Anonymous',authorPhone:'',isAnonymous:true},(err,res)=>{
+      setSubmitting(false);
+      if(!err&&res?.success){setNewQuestionText('');soundEngine.playPop();}
+      else setSubmitError('Question not confirmed. Your text is preserved; check the question list before retrying.');
     });
-
-    setNewQuestionText('');
   };
 
   const handleUpvote = (questionId) => {
@@ -111,6 +108,7 @@ export default function QAWallModal({
 
           <button
             onClick={onClose}
+            aria-label="Close audience questions"
             className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition-colors"
           >
             <X className="w-5 h-5" />
@@ -249,19 +247,22 @@ export default function QAWallModal({
               required
               placeholder="Ask a technical doubt or question to the class..."
               value={newQuestionText}
+              disabled={submitting}
+              maxLength={500}
               onChange={(e) => setNewQuestionText(e.target.value)}
               className="flex-1 px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 text-xs sm:text-sm font-medium focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
             />
             <button
               type="submit"
-              disabled={!newQuestionText.trim()}
+              disabled={!newQuestionText.trim()||submitting}
               className="px-4 sm:px-5 py-3 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-lg shadow-purple-500/20 transition-all flex-shrink-0"
             >
-              <span>Ask</span>
+              <span>{submitting?'Sending…':'Ask'}</span>
               <Send className="w-3.5 h-3.5" />
             </button>
           </div>
 
+          {submitError&&<p role="alert" className="mb-2 text-sm text-rose-700">{submitError}</p>}
           <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
             <label className="flex items-center gap-1.5 cursor-pointer hover:text-slate-300">
               <input

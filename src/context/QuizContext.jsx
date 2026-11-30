@@ -283,7 +283,7 @@ export function QuizProvider({ children }) {
     };
 
     const handleQuizFinished = (data) => {
-      setAdmission({closed:true,until:0});setSessionStatus('finished');
+      clearAnswerAttempt();setAdmission({closed:true,until:0});setSessionStatus('finished');
       setQuestionState('closed');
       soundFX.playFanfare();
       if (data.analytics) setAnalytics(data.analytics);
@@ -620,14 +620,14 @@ export function QuizProvider({ children }) {
 
   const submitQAQuestion = useCallback((text) => {
     return new Promise((resolve) => {
-      if (!sessionCode || !text) return resolve(false);
-      socket.emit('submit_qa_question', {
+      if (!sessionCode || !text || !socket.connected || navigator.onLine===false) return resolve(false);
+      socket.timeout(8000).emit('submit_qa_question', {
         sessionCode,
         text,
         authorName: participantName || trainerName || 'Anonymous',
         authorPhone: participantPhone || ''
-      }, (res) => {
-        resolve(res && res.success);
+      }, (err,res) => {
+        resolve(!err&&!!res?.success);
       });
     });
   }, [sessionCode, participantName, participantPhone, trainerName]);
@@ -663,20 +663,22 @@ export function QuizProvider({ children }) {
     });
   }, [sessionCode, currentQuestionIndex, participantPhone]);
 
-  const submitSpatial=useCallback(response=>new Promise(resolve=>{
-    if(isAnswerSubmitted||questionState!=='active'||!sessionCode||!socket.connected)return resolve({success:false,error:'Activity unavailable.'});
-    socket.timeout(8000).emit('submit_spatial',{sessionCode,questionIndex:currentQuestionIndex,response},(err,res)=>{
-      if(err)return resolve({success:false,error:'Connection timed out.'});if(res?.success){setIsAnswerSubmitted(true);if(res.brainFeedback)setBrainFeedback(res.brainFeedback);}resolve(res||{success:false,error:'Submission failed.'});
+  // One acknowledgement can affect only its original activity, including
+  // after a jump back to the same slide. The server remains the source of truth.
+  const submitActivity=useCallback((event,payload)=>new Promise(resolve=>{
+    if(isAnswerSubmitted||answerAttempt.current||questionState!=='active'||sessionStatus!=='running'||!sessionCode||!socket.connected||navigator.onLine===false)return resolve({success:false,error:'Activity unavailable. Check your connection.'});
+    const attempt={questionIndex:currentQuestionIndex};
+    answerAttempt.current=attempt;setAnswerPending(true);
+    socket.timeout(8000).emit(event,{sessionCode,questionIndex:currentQuestionIndex,...payload},(err,res)=>{
+      if(answerAttempt.current!==attempt)return resolve({success:false,error:'Activity changed or resynchronized.'});
+      clearAnswerAttempt();
+      if(!err&&res?.success){setIsAnswerSubmitted(true);if(res.brainFeedback)setBrainFeedback(res.brainFeedback);return resolve(res);}
+      if(socket.connected)syncStateWithServer();
+      resolve({success:false,error:err?'Submission not confirmed. Checking the server.':res?.error||'Submission failed.'});
     });
-  }),[isAnswerSubmitted,questionState,sessionCode,currentQuestionIndex]);
-  const submitCurve = useCallback((points) => new Promise(resolve => {
-    if (isAnswerSubmitted || questionState !== 'active' || !sessionCode || !socket.connected) return resolve({success:false,error:'Activity unavailable.'});
-    socket.timeout(8000).emit('submit_curve',{sessionCode,questionIndex:currentQuestionIndex,points},(err,res)=>{
-      if (err) return resolve({success:false,error:'Connection timed out. Check your connection.'});
-      if (res?.success) setIsAnswerSubmitted(true);
-      resolve(res || {success:false,error:'Submission failed.'});
-    });
-  }),[isAnswerSubmitted,questionState,sessionCode,currentQuestionIndex]);
+  }),[isAnswerSubmitted,questionState,sessionStatus,sessionCode,currentQuestionIndex,clearAnswerAttempt,syncStateWithServer]);
+  const submitSpatial=useCallback(response=>submitActivity('submit_spatial',{response}),[submitActivity]);
+  const submitCurve=useCallback(points=>submitActivity('submit_curve',{points}),[submitActivity]);
 
   const clearDatabase = useCallback(async () => {
     try {

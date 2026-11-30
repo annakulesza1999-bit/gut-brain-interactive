@@ -6,18 +6,16 @@ export default function QAModal({ isOpen, onClose }) {
   const { qaQuestions = [], submitQAQuestion, upvoteQAQuestion, toggleQAAnswered, role, participantName } = useQuiz();
   const [questionText, setQuestionText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError,setSubmitError]=useState('');
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'unanswered' | 'answered'
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!questionText.trim()) return;
-
-    setIsSubmitting(true);
-    await submitQAQuestion(questionText.trim());
-    setQuestionText('');
-    setIsSubmitting(false);
+    if (!questionText.trim()||isSubmitting) return;
+    setIsSubmitting(true);setSubmitError('');
+    try{if(await submitQAQuestion(questionText.trim()))setQuestionText('');else setSubmitError('Question not confirmed. Your text is preserved; check the connection and the question list before retrying.');}catch{setSubmitError('Question not confirmed. Your text is preserved.');}finally{setIsSubmitting(false);}
   };
 
   const filteredQuestions = qaQuestions.filter(q => {
@@ -153,11 +151,13 @@ export default function QAModal({ isOpen, onClose }) {
           )}
         </div>
 
+        {submitError&&<p role="alert" className="px-4 text-sm text-rose-700">{submitError}</p>}
         {/* Input Bar */}
         <form onSubmit={handleSubmit} className="p-3.5 border-t border-slate-800 bg-slate-900/90 flex gap-2">
           <input
             type="text"
             value={questionText}
+            disabled={isSubmitting}
             onChange={(e) => setQuestionText(e.target.value)}
             placeholder="Type your question here..."
             maxLength={250}
@@ -165,6 +165,7 @@ export default function QAModal({ isOpen, onClose }) {
           />
           <button
             type="submit"
+            aria-label="Submit question"
             disabled={!questionText.trim() || isSubmitting}
             className="flex items-center justify-center px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 text-white rounded-xl font-semibold text-sm transition-all shadow-lg active:scale-95"
           >
