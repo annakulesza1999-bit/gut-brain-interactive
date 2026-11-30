@@ -40,3 +40,18 @@ export function renderRequestAllowed(cfg,req){
  // Render terminates TLS before forwarding HTTP. Health checks are intentionally limited to a minimal status endpoint.
  return req.headers['x-forwarded-proto']==='https';
 }
+
+// Private invitations remain mandatory. A bounded window is allowed only while
+// paused, or after an explicit restart that left initial admission closed.
+export const ADMISSION_WINDOW_MS=120000;
+export function canOpenAdmissionWindow(session,now,lifetimeMs){
+ return !isExpired(session,now,lifetimeMs)&&(session.status==='paused'||(session.status==='ready'&&session.admissionClosed===true));
+}
+export function admissionWindowEnd(session,now,lifetimeMs){
+ return canOpenAdmissionWindow(session,now,lifetimeMs)?Math.min(now+ADMISSION_WINDOW_MS,session.createdAt+lifetimeMs):0;
+}
+export function admissionOpen(session,now,lifetimeMs){
+ if(isExpired(session,now,lifetimeMs))return false;
+ if(session.status==='ready'&&!session.admissionClosed)return true;
+ return canOpenAdmissionWindow(session,now,lifetimeMs)&&Number.isFinite(session.admissionUntil)&&session.admissionUntil>now;
+}

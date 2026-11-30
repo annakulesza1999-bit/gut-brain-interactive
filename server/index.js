@@ -3,7 +3,7 @@ import {simpleScoring,simpleSession,scoreWithPolicy,sharedRanks,cleanNickname,sc
 import {curveReference} from '../src/activities.js';
 import {personalBrainFeedback} from '../src/anatomyActivities.js';
 import {randomBytes} from 'node:crypto';
-import {pilotConfig,equalSecret,allowedRequest,isExpired,rateAllowed,renderPilotConfig,renderRequestAllowed} from './pilotPolicy.js';
+import {pilotConfig,equalSecret,allowedRequest,isExpired,rateAllowed,renderPilotConfig,renderRequestAllowed,admissionOpen,admissionWindowEnd} from './pilotPolicy.js';
 import {launchProblem} from '../src/presentations.js';
 import express from 'express';
 import { createServer } from 'http';
@@ -98,6 +98,8 @@ function disposeSession(session,reason,excludeSocket){
  }
 }
 if(pilot){const sweep=setInterval(()=>{for(const s of sessions.values())if(isExpired(s,Date.now(),pilot.lifetimeMs))disposeSession(s,'expired');},30000);sweep.unref();}
+const admissionState=session=>({closed:!!session.admissionClosed,until:session.admissionUntil||0,serverNow:Date.now()});
+function closeAdmissionWindow(session){session.admissionUntil=0;}
 function wrongMembership(socket,session,role){const m=socket.data.pilotMembership;return !!(pilot&&m&&(m.code!==session.code||m.role!==role));}
 const publicParticipant=p=>({id:p.id,name:p.name,phone:'',score:p.score,rank:p.currentRank,currentRank:p.currentRank,previousRank:p.previousRank,rankDelta:p.rankDelta,connected:p.connected});
 const publicLeaderboard=(session,ownId=null)=>[...session.participants].sort((a,b)=>b.score-a.score).map(p=>({...publicParticipant(p),...(p.id===ownId?{answers:p.answers}:{} )}));
@@ -360,7 +362,7 @@ io.on('connection', (socket) => {
         callback({
           success: true,
           sessionCode: code,
-          trainerToken:newSession.trainerToken,inviteToken:newSession.inviteToken,
+          trainerToken:newSession.trainerToken,inviteToken:newSession.inviteToken,admission:admissionState(newSession),
           localIp,
           port: PORT,
           joinUrl: joinOrigin,
@@ -417,7 +419,7 @@ io.on('connection', (socket) => {
       const payload = {
         success: true,
         sessionCode: code,
-        trainerName: session.trainerName,inviteToken:session.inviteToken,
+        trainerName: session.trainerName,inviteToken:session.inviteToken,admission:admissionState(session),
         status: session.status,
         currentQuestionIndex: session.currentQuestionIndex,
         questionState: session.questionState,
@@ -486,7 +488,7 @@ io.on('connection', (socket) => {
     if(!p&&validAttempt&&(!pilot||matchesToken(session.inviteToken,inviteToken)))p=session.participants.find(x=>matchesToken(x.joinAttemptToken,joinAttemptToken));
     const resumed=!!p;
     if(!p){
-      if(pilot&&(!matchesToken(session.inviteToken,inviteToken)||session.status!=='ready'||session.admissionClosed))return reply({success:false,error:'Invitation invalid, expired or joining is closed.'});
+      if(pilot&&(!matchesToken(session.inviteToken,inviteToken)||!admissionOpen(session,Date.now(),pilot.lifetimeMs)))return reply({success:false,error:'Invitation invalid, expired or joining is closed.'});
       if(session.participants.length>=30)return reply({success:false,error:'Session is full.'});
       const number=session.participants.length+1;
       let name=cleanNickname(nickname);
@@ -501,6 +503,7 @@ io.on('connection', (socket) => {
     updateSessionRankings(session);
     const participantList=session.participants.map(publicParticipant);
     io.to(code).emit('participants_updated',{participants:participantList,count:participantList.length});
+    if(session.status!=='ready'){io.to(code).emit('live_answer_count',completionPayload(session));publishLive(session);}
     const q=session.questions[session.currentQuestionIndex],ans=p.answers[session.currentQuestionIndex];
     const submitted=!!ans||['curveSubmissions','spatialSubmissions'].some(k=>(session[k]?.[session.currentQuestionIndex]||[]).some(e=>e.participantId===p.id));
     reply({success:true,resumed,sessionCode:code,sessionExpiresAt:session.createdAt+(pilot?.lifetimeMs||6*60*60*1000),participantToken:p.token,participant:publicParticipant(p),scorecard:scorecardFor(session,p),sessionStatus:session.status,currentQuestionIndex:session.currentQuestionIndex,currentQuestion:session.status==='ready'?null:{index:session.currentQuestionIndex,total:session.questions.length,id:q.id,question:q.question,options:q.options,category:q.category,difficulty:q.difficulty,...publicActivity(q,session.textVisible)},questionState:session.questionState,timeRemaining:session.timeRemaining,timerDuration:session.timerDuration,activeDuration:activityDuration(q,session.timerDuration),activityUI:{textVisible:session.textVisible||0,thumbs:thumbsState(session)},speedBonusEnabled:session.speedBonusEnabled,totalQuestions:session.questions.length,participants:participantList,selectedOption:ans?.selectedOption??null,isAnswerSubmitted:submitted});
@@ -513,7 +516,7 @@ io.on('connection', (socket) => {
 
     if(pilot&&session.status!=='ready')return;
     session.status = 'running';
-    if(pilot)session.admissionClosed=true;
+    if(pilot){session.admissionClosed=true;closeAdmissionWindow(session);}
     session.currentQuestionIndex = 0;
     session.questionState = 'active';
     session.questionStartTime = Date.now();
@@ -748,7 +751,7 @@ io.on('connection', (socket) => {
     const nextIndex = session.currentQuestionIndex + 1;
 
     if (nextIndex >= session.questions.length) {
-      session.status = 'finished';
+      session.status = 'finished';closeAdmissionWindow(session);
       session.questionState = 'closed';
       if (session.timerInterval) clearInterval(session.timerInterval);
 
@@ -841,6 +844,7 @@ io.on('connection', (socket) => {
     const session = sessions.get(sessionCode);
     if (!session || session.trainerSocketId!==socket.id) return;
 
+    if(pilot&&session.status!=='running')return;
     session.status = 'paused';
     io.to(session.code).emit('quiz_paused', { message: 'Quiz paused by trainer.' });
   });
@@ -850,8 +854,22 @@ io.on('connection', (socket) => {
     const session = sessions.get(sessionCode);
     if (!session || session.trainerSocketId!==socket.id) return;
 
-    session.status = 'running';
+    if(pilot&&session.status!=='paused')return;
+    closeAdmissionWindow(session);session.status = 'running';
     io.to(session.code).emit('quiz_resumed');
+  });
+
+  // A presenter may open a two-minute admission window only while paused,
+  // or in the locked waiting room after restarting. The existing private
+  // invitation and the same 30-seat limit are still required.
+  socket.on('set_admission',({sessionCode,trainerToken,open}={},callback)=>{
+    const reply=typeof callback==='function'?callback:()=>{};
+    const session=sessions.get(sessionCode);
+    if(!pilot||!session||session.trainerSocketId!==socket.id||!matchesToken(session.trainerToken,trainerToken))return reply({success:false,error:'Presenter authentication required.'});
+    if(typeof open!=='boolean')return reply({success:false,error:'Invalid admission request.'});
+    if(open){const until=admissionWindowEnd(session,Date.now(),pilot.lifetimeMs);if(!until)return reply({success:false,error:'Pause the presentation before opening late admission.'});session.admissionUntil=until;}
+    else closeAdmissionWindow(session);
+    reply({success:true,admission:admissionState(session)});
   });
 
   // Reset / Restart session
@@ -861,6 +879,7 @@ io.on('connection', (socket) => {
 
     if (session.timerInterval) clearInterval(session.timerInterval);
     session.timerInterval=null;
+    closeAdmissionWindow(session);if(pilot)session.admissionClosed=true;
     session.status = 'ready';
     session.currentQuestionIndex = 0;
     session.questionState = 'active';
@@ -1052,7 +1071,7 @@ io.on('connection', (socket) => {
 
     const payload = {
       success: true,
-      isTrainer,...(isTrainer?{inviteToken:session.inviteToken}:{}),
+      isTrainer,...(isTrainer?{inviteToken:session.inviteToken,admission:admissionState(session)}:{}),
       sessionCode: session.code,
       trainerName: session.trainerName,
       status: session.status,
@@ -1146,7 +1165,7 @@ io.on('connection', (socket) => {
   socket.on('leave_session',()=>{
     delete socket.data.pilotMembership;
     for(const session of sessions.values()){
-      if(session.trainerSocketId===socket.id){session.trainerSocketId=null;socket.leave(session.code);}
+      if(session.trainerSocketId===socket.id){closeAdmissionWindow(session);session.trainerSocketId=null;socket.leave(session.code);}
       const p=participantFor(session,socket);
       if(p){p.connected=false;p.socketId=null;socket.leave(session.code);io.to(session.code).emit('participants_updated',{participants:session.participants.map(publicParticipant),count:session.participants.length});}
     }
@@ -1154,6 +1173,7 @@ io.on('connection', (socket) => {
   // Disconnect handler
   socket.on('disconnect', () => {
     sessions.forEach(session => {
+      if(session.trainerSocketId===socket.id)closeAdmissionWindow(session);
       const p = session.participants.find(x => x.socketId === socket.id);
       if (p) {
         p.connected = false;

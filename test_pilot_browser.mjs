@@ -69,6 +69,18 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  await studentContext.setOffline(false);
  await phone.getByRole('heading',{name:'Skip without reveal'}).waitFor();await strip.getByText('1 point',{exact:true}).waitFor();await phone.getByRole('button',{name:/Correct/}).click();await phone.getByText('Answer submitted',{exact:false}).waitFor();assert.equal(await phone.locator('.gm-submitted-note').evaluate(e=>getComputedStyle(e).color),'rgb(22, 76, 80)');await phoneFit();await phone.setViewportSize({width:320,height:640});await phoneFit();await phone.setViewportSize({width:390,height:720});
  await host.getByRole('button',{name:'Next Question',exact:true}).click();await phone.getByRole('heading',{name:'Pilot ending'}).waitFor();await strip.getByText('2 points',{exact:true}).waitFor();
+ // Admit a late participant only while paused, then resume and close admission.
+ await host.getByRole('button',{name:'Pause',exact:true}).click();
+ await host.getByRole('button',{name:'Resume',exact:true}).waitFor();
+ await host.locator('button[title="Show QR Code for Mobile Joining"]').click();
+ await host.getByRole('button',{name:'Open admission for 2 minutes',exact:true}).click();
+ await host.getByRole('button',{name:'Close admission now',exact:true}).waitFor();
+ await guest.getByRole('button',{name:'Join session',exact:true}).click();
+ await guest.getByRole('heading',{name:'Pilot ending'}).waitFor();
+ await guest.getByRole('button',{name:'Open personal scorecard'}).getByText('0 points',{exact:true}).waitFor();
+ await host.getByRole('button',{name:'Close QR code'}).click();
+ await host.getByRole('button',{name:'Resume',exact:true}).click();
+ await host.getByRole('button',{name:'Pause',exact:true}).waitFor();
  await host.getByRole('button',{name:'Finish Quiz & Results',exact:true}).click();
  const finalHeading=host.getByRole('heading',{name:/Final Results & Performance Analytics/});await finalHeading.waitFor();assert.equal(await finalHeading.evaluate(e=>getComputedStyle(e).color),'rgb(3, 33, 56)');await host.getByText('Gut & Mind • Session',{exact:false}).waitFor();assert.equal(await host.getByText('Digi Warriors',{exact:false}).count(),0);
  const phoneHeading=phone.getByRole('heading',{level:1}).last();await phone.getByText('Personal session results',{exact:true}).waitFor();assert.equal(await phoneHeading.evaluate(e=>getComputedStyle(e).color),'rgb(0, 99, 166)');await phone.getByText('Gut & Mind - Performance Summary',{exact:true}).waitFor();await fitWidths('.gm-participant-content');
