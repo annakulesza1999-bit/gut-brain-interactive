@@ -51,6 +51,9 @@ jobs:
       - name: Restricted production configuration and reverse-proxy simulation
         if: github.ref == 'refs/heads/deployment/private-pilot' || (github.ref == 'refs/heads/fix/responsive-phone-layout' || github.ref == 'refs/heads/fix/revision-16-feedback' || github.ref == 'refs/heads/fix/participant-connection-reliability' || github.ref == 'refs/heads/fix/anatomy-flat-fallback')
         run: node --test test_render_pilot.mjs
+      - name: Full-size synthetic lecture and hosting restart recovery
+        if: github.ref == 'refs/heads/fix/anatomy-flat-fallback'
+        run: node --test test_full_lecture.mjs
       - name: Dependency audit
         if: ${{ always() && steps.install.outcome == 'success' }}
         run: npm audit --audit-level=low
