@@ -3,7 +3,7 @@ import {simpleScoring,simpleSession,scoreWithPolicy,sharedRanks,cleanNickname,sc
 import {curveReference} from '../src/activities.js';
 import {personalBrainFeedback} from '../src/anatomyActivities.js';
 import {randomBytes} from 'node:crypto';
-import {pilotConfig,equalSecret,allowedRequest,isExpired,rateAllowed,renderPilotConfig,renderRequestAllowed,admissionOpen,admissionWindowEnd} from './pilotPolicy.js';
+import {pilotConfig,equalSecret,allowedRequest,isExpired,rateAllowed,renderPilotConfig,renderRequestAllowed,admissionOpen,missedAtJoin,eligibleForActivity} from './pilotPolicy.js';
 import {launchProblem} from '../src/presentations.js';
 import express from 'express';
 import { createServer } from 'http';
@@ -98,8 +98,7 @@ function disposeSession(session,reason,excludeSocket){
  }
 }
 if(pilot){const sweep=setInterval(()=>{for(const s of sessions.values())if(isExpired(s,Date.now(),pilot.lifetimeMs))disposeSession(s,'expired');},30000);sweep.unref();}
-const admissionState=session=>({closed:!!session.admissionClosed,until:session.admissionUntil||0,serverNow:Date.now()});
-function closeAdmissionWindow(session){session.admissionUntil=0;}
+const eligibleCount=(session,index=session.currentQuestionIndex)=>session.participants.filter(p=>eligibleForActivity(p,index)).length;
 function wrongMembership(socket,session,role){const m=socket.data.pilotMembership;return !!(pilot&&m&&(m.code!==session.code||m.role!==role));}
 const publicParticipant=p=>({id:p.id,name:p.name,phone:'',score:p.score,rank:p.currentRank,currentRank:p.currentRank,previousRank:p.previousRank,rankDelta:p.rankDelta,connected:p.connected});
 const publicLeaderboard=(session,ownId=null)=>[...session.participants].sort((a,b)=>b.score-a.score).map(p=>({...publicParticipant(p),...(p.id===ownId?{answers:p.answers}:{} )}));
@@ -126,7 +125,7 @@ function completionCount(session, index=session.currentQuestionIndex) {
  if(q?.type==='wordcloud')return new Set((session.wordCloudSubmissions?.[index]||[]).map(x=>x.participantId).filter(Boolean)).size;
  return session.participants.filter(p=>p.answers[index]!==undefined).length;
 }
-function completionPayload(session) {return {questionIndex:session.currentQuestionIndex,answeredCount:completionCount(session),totalParticipants:session.participants.length};}
+function completionPayload(session) {return {questionIndex:session.currentQuestionIndex,answeredCount:completionCount(session),totalParticipants:eligibleCount(session)};}
 function textState(session){const q=session.questions[session.currentQuestionIndex];return {questionIndex:session.currentQuestionIndex,visibleLines:textLines(q).slice(0,session.textVisible||0),textTotal:textLines(q).length};}
 function broadcastText(session){io.to(session.code).emit('text_reveal_updated',textState(session));}
 function thumbsState(session){return {questionIndex:session.currentQuestionIndex,...reactionSummary(session.thumbVotes)};}
@@ -172,6 +171,26 @@ function publishStandings(session){
  if(simpleSession(session.questions))for(const p of session.participants)if(p.connected)io.to(p.socketId).emit('scorecard_updated',scorecardFor(session,p));
 }
 // Helper to compute session analytics
+function revealedState(session,analytics=calculateSessionAnalytics(session)){
+ const currQ=session.questions[session.currentQuestionIndex],currQA=analytics.questionAnalytics[session.currentQuestionIndex];
+ return {
+        ...spatialResults(session),
+        wordCloudWords:(session.wordCloudSubmissions?.[session.currentQuestionIndex]||[]).map(({text})=>text),
+        questionIndex: session.currentQuestionIndex,
+        correctAnswer: currQ.correctAnswer,
+        referenceCurve:currQ.type==='curve'?curveReference(currQ):undefined,
+        curves: currQ.type === 'curve' ? (session.curveSubmissions?.[session.currentQuestionIndex] || []).map(({participantId,...curve})=>curve) : undefined,
+        afterMedia: currQ.type === 'sequence' ? currQ.afterMedia : undefined,
+        afterPreset: currQ.type === 'sequence' ? currQ.afterPreset : undefined,
+        explanation: currQ.explanation,
+        optionDist: currQA.optionDist,
+        answeredCount: currQA.answeredCount,
+        notAnsweredCount: currQA.notAnsweredCount,
+        correctCount: currQA.correctCount,
+        accuracyPct: currQA.accuracyPct,
+        leaderboard: publicLeaderboard(session).slice(0,10)
+      };
+}
 function calculateSessionAnalytics(session) {
   const totalQuestions = session.questions.length;
   const totalParticipants = session.participants.length;
@@ -195,14 +214,15 @@ function calculateSessionAnalytics(session) {
     });
 
     if (['curve','wordcloud','text','pointmap','matching','simulation','research','brain'].includes(q.type)) answeredCount = completionCount(session,qIndex);
-    const notAnsweredCount = totalParticipants - answeredCount;
+    const eligible=eligibleCount(session,qIndex);
+    const notAnsweredCount = eligible - answeredCount;
     const graded=gradedQuestion(q);
-    const accuracyPct = graded&&totalParticipants>0 ? Math.round((correctCount / totalParticipants) * 100) : null;
+    const accuracyPct = graded&&eligible>0 ? Math.round((correctCount / eligible) * 100) : null;
     const avgResponseTimeMs = answeredCount > 0 ? Math.round(totalResponseTime / answeredCount) : 0;
 
     const optionDist = optionCounts.map(count => ({
       count,
-      pct: totalParticipants > 0 ? Math.round((count / totalParticipants) * 100) : 0
+      pct: eligible > 0 ? Math.round((count / eligible) * 100) : 0
     }));
 
     return {
@@ -213,7 +233,7 @@ function calculateSessionAnalytics(session) {
       difficulty: q.difficulty || 'Medium',
       correctAnswer: q.correctAnswer,
       explanation: q.explanation || '',
-      totalParticipants,
+      totalParticipants:eligible,
       answeredCount,
       notAnsweredCount,
       correctCount,
@@ -257,7 +277,7 @@ function calculateSessionAnalytics(session) {
   const minScore = scores.length > 0 ? Math.min(...scores) : 0;
 
   const gradedQuestionCount=session.questions.filter(gradedQuestion).length;
-  const totalPossibleAnswers = totalParticipants * gradedQuestionCount;
+  const totalPossibleAnswers = questionAnalytics.filter(q=>q.graded).reduce((sum,q)=>sum+q.totalParticipants,0);
   let totalCorrectOverall = 0;
   session.participants.forEach(p => {
     Object.entries(p.answers).forEach(([index,a]) => {
@@ -362,7 +382,7 @@ io.on('connection', (socket) => {
         callback({
           success: true,
           sessionCode: code,
-          trainerToken:newSession.trainerToken,inviteToken:newSession.inviteToken,admission:admissionState(newSession),
+          trainerToken:newSession.trainerToken,inviteToken:newSession.inviteToken,
           localIp,
           port: PORT,
           joinUrl: joinOrigin,
@@ -419,7 +439,7 @@ io.on('connection', (socket) => {
       const payload = {
         success: true,
         sessionCode: code,
-        trainerName: session.trainerName,inviteToken:session.inviteToken,admission:admissionState(session),
+        trainerName: session.trainerName,inviteToken:session.inviteToken,
         status: session.status,
         currentQuestionIndex: session.currentQuestionIndex,
         questionState: session.questionState,
@@ -477,7 +497,7 @@ io.on('connection', (socket) => {
     const reply=typeof callback==='function'?callback:()=>{};
     if(typeof sessionCode!=='string')return reply({success:false,error:'Enter a session code.'});
     const code=sessionCode.toUpperCase().trim(),session=sessions.get(code);
-    if(!session)return reply({success:false,error:pilot?'Invitation invalid or expired.':'Session not found.'});
+    if(!session||(pilot&&isExpired(session,Date.now(),pilot.lifetimeMs)))return reply({success:false,error:pilot?'Invitation invalid or expired.':'Session not found.'});
     if(wrongMembership(socket,session,'participant'))return reply({success:false,error:'Leave your current session first.'});
     let p=participantFor(session,socket);
     if(!p&&participantToken)p=session.participants.find(x=>matchesToken(x.token,participantToken));
@@ -496,7 +516,7 @@ io.on('connection', (socket) => {
       const taken=n=>session.participants.some(x=>x.name.toLowerCase()===n.toLowerCase());
       if(name&&taken(name))return reply({success:false,error:'That nickname is already taken. Choose another.'});
       if(!name){let suffix=number;do{name='Participant '+suffix++;}while(taken(name));}
-      p={id:'p-'+randomBytes(12).toString('hex'),token:token(),joinAttemptToken:validAttempt?joinAttemptToken:undefined,name,phone:'',score:0,previousRank:number,currentRank:number,rankDelta:0,connected:true,socketId:socket.id,answers:{}};
+      p={id:'p-'+randomBytes(12).toString('hex'),token:token(),joinAttemptToken:validAttempt?joinAttemptToken:undefined,name,phone:'',score:0,previousRank:number,currentRank:number,rankDelta:0,connected:true,socketId:socket.id,answers:{},missedSlides:missedAtJoin(session)};
       session.participants.push(p);
     }
     attachSocket(session,p,socket);
@@ -506,7 +526,7 @@ io.on('connection', (socket) => {
     if(session.status!=='ready'){io.to(code).emit('live_answer_count',completionPayload(session));publishLive(session);}
     const q=session.questions[session.currentQuestionIndex],ans=p.answers[session.currentQuestionIndex];
     const submitted=!!ans||['curveSubmissions','spatialSubmissions'].some(k=>(session[k]?.[session.currentQuestionIndex]||[]).some(e=>e.participantId===p.id));
-    reply({success:true,resumed,sessionCode:code,sessionExpiresAt:session.createdAt+(pilot?.lifetimeMs||6*60*60*1000),participantToken:p.token,participant:publicParticipant(p),scorecard:scorecardFor(session,p),sessionStatus:session.status,currentQuestionIndex:session.currentQuestionIndex,currentQuestion:session.status==='ready'?null:{index:session.currentQuestionIndex,total:session.questions.length,id:q.id,question:q.question,options:q.options,category:q.category,difficulty:q.difficulty,...publicActivity(q,session.textVisible)},questionState:session.questionState,timeRemaining:session.timeRemaining,timerDuration:session.timerDuration,activeDuration:activityDuration(q,session.timerDuration),activityUI:{textVisible:session.textVisible||0,thumbs:thumbsState(session)},speedBonusEnabled:session.speedBonusEnabled,totalQuestions:session.questions.length,participants:participantList,selectedOption:ans?.selectedOption??null,isAnswerSubmitted:submitted});
+    reply({success:true,resumed,sessionCode:code,sessionExpiresAt:session.createdAt+(pilot?.lifetimeMs||6*60*60*1000),participantToken:p.token,participant:publicParticipant(p),missedSlides:p.missedSlides||[],scorecard:scorecardFor(session,p),sessionStatus:session.status,currentQuestionIndex:session.currentQuestionIndex,currentQuestion:session.status==='ready'?null:{index:session.currentQuestionIndex,total:session.questions.length,id:q.id,question:q.question,options:q.options,category:q.category,difficulty:q.difficulty,...publicActivity(q,session.textVisible)},questionState:session.questionState,timeRemaining:session.timeRemaining,timerDuration:session.timerDuration,activeDuration:activityDuration(q,session.timerDuration),activityUI:{textVisible:session.textVisible||0,thumbs:thumbsState(session)},speedBonusEnabled:session.speedBonusEnabled,totalQuestions:session.questions.length,participants:participantList,selectedOption:ans?.selectedOption??null,isAnswerSubmitted:submitted,...(session.questionState==='revealed'?{revealData:revealedState(session),lastAnswerResult:ans??null}:{} )});
   });
 
   // Trainer starts the quiz
@@ -516,7 +536,7 @@ io.on('connection', (socket) => {
 
     if(pilot&&session.status!=='ready')return;
     session.status = 'running';
-    if(pilot){session.admissionClosed=true;closeAdmissionWindow(session);}
+    
     session.currentQuestionIndex = 0;
     session.questionState = 'active';
     session.questionStartTime = Date.now();
@@ -626,6 +646,7 @@ io.on('connection', (socket) => {
     const participant = participantFor(session,socket);
     if (!participant) return callback && callback({ success: false, error: 'Participant not found' });
 
+    if (!eligibleForActivity(participant,questionIndex)) return callback&&callback({success:false,error:'This activity was completed before you joined.'});
     if (participant.answers[questionIndex] !== undefined) {
       return callback && callback({ success: false, error: 'Answer already submitted.' });
     }
@@ -644,7 +665,7 @@ io.on('connection', (socket) => {
     io.to(session.code).emit('live_answer_count', {
       questionIndex,
       answeredCount: completionCount(session),
-      totalParticipants: session.participants.length
+      totalParticipants: eligibleCount(session)
     });
 
     publishLive(session);
@@ -655,7 +676,7 @@ io.on('connection', (socket) => {
       });
     }
 
-    if (answeredCount === session.participants.length && session.participants.length > 0) {
+    if (answeredCount === eligibleCount(session) && eligibleCount(session) > 0) {
       io.to(session.code).emit('all_participants_answered', { questionIndex });
     }
   });
@@ -668,6 +689,7 @@ io.on('connection', (socket) => {
     const q=session.questions[questionIndex],index=session.participants.findIndex(p=>p.socketId===socket.id&&p.connected);
     if(isExploreSimulation(q))return reply({success:false,error:'This simulation is private exploration; no responses are collected.'});
     if(index<0||!['pointmap','matching','simulation','research','brain'].includes(q?.type))return reply({success:false,error:'Join the active session first.'});
+    if(!eligibleForActivity(session.participants[index],questionIndex))return reply({success:false,error:'This activity was completed before you joined.'});
     const participantId=session.participants[index].id,entries=(session.spatialSubmissions||={})[questionIndex]||=[];
     if(entries.some(r=>r.participantId===participantId))return reply({success:false,error:'Already submitted.'});
     const value=q.type==='pointmap'?normalizePoint(response):q.type==='simulation'?normalizeSimulation(q.simKind,response):q.type==='research'?normalizeResearchResponse(q,response):q.type==='brain'?normalizeBrainHit(q,response):normalizeMatch(q,response);
@@ -682,6 +704,7 @@ io.on('connection', (socket) => {
     if (!session || session.status !== 'running' || session.questionState !== 'active' || questionIndex !== session.currentQuestionIndex || session.questions[questionIndex]?.type !== 'curve') return reply({success:false,error:'This drawing activity is not open.'});
     const index = session.participants.findIndex(p => p.socketId === socket.id && p.connected);
     if (index < 0) return reply({success:false,error:'Please join the session first.'});
+    if(!eligibleForActivity(session.participants[index],questionIndex))return reply({success:false,error:'This activity was completed before you joined.'});
     const normalized = normalizeCurve(points);
     if (!normalized) return reply({success:false,error:'Draw a curve from left to right.'});
     const participantId = session.participants[index].id;
@@ -689,7 +712,7 @@ io.on('connection', (socket) => {
     if (entries.some(c=>c.participantId===participantId)) return reply({success:false,error:'Prediction already submitted.'});
     entries.push({participantId,...curveIdentity(index),points:normalized});
     reply({success:true});
-    io.to(session.code).emit('live_answer_count',{questionIndex,answeredCount:entries.length,totalParticipants:session.participants.length});publishLive(session);
+    io.to(session.code).emit('live_answer_count',{questionIndex,answeredCount:entries.length,totalParticipants:eligibleCount(session)});publishLive(session);
   });
 
   socket.on('reset_thumbs', ({sessionCode}={}) => {
@@ -751,7 +774,7 @@ io.on('connection', (socket) => {
     const nextIndex = session.currentQuestionIndex + 1;
 
     if (nextIndex >= session.questions.length) {
-      session.status = 'finished';closeAdmissionWindow(session);
+      session.status = 'finished';
       session.questionState = 'closed';
       if (session.timerInterval) clearInterval(session.timerInterval);
 
@@ -855,21 +878,8 @@ io.on('connection', (socket) => {
     if (!session || session.trainerSocketId!==socket.id) return;
 
     if(pilot&&session.status!=='paused')return;
-    closeAdmissionWindow(session);session.status = 'running';
+    session.status = 'running';
     io.to(session.code).emit('quiz_resumed');
-  });
-
-  // A presenter may open a two-minute admission window only while paused,
-  // or in the locked waiting room after restarting. The existing private
-  // invitation and the same 30-seat limit are still required.
-  socket.on('set_admission',({sessionCode,trainerToken,open}={},callback)=>{
-    const reply=typeof callback==='function'?callback:()=>{};
-    const session=sessions.get(sessionCode);
-    if(!pilot||!session||session.trainerSocketId!==socket.id||!matchesToken(session.trainerToken,trainerToken))return reply({success:false,error:'Presenter authentication required.'});
-    if(typeof open!=='boolean')return reply({success:false,error:'Invalid admission request.'});
-    if(open){const until=admissionWindowEnd(session,Date.now(),pilot.lifetimeMs);if(!until)return reply({success:false,error:'Pause the presentation before opening late admission.'});session.admissionUntil=until;}
-    else closeAdmissionWindow(session);
-    reply({success:true,admission:admissionState(session)});
   });
 
   // Reset / Restart session
@@ -879,7 +889,7 @@ io.on('connection', (socket) => {
 
     if (session.timerInterval) clearInterval(session.timerInterval);
     session.timerInterval=null;
-    closeAdmissionWindow(session);if(pilot)session.admissionClosed=true;
+    
     session.status = 'ready';
     session.currentQuestionIndex = 0;
     session.questionState = 'active';
@@ -894,7 +904,7 @@ io.on('connection', (socket) => {
       p.previousRank = 1;
       p.currentRank = 1;
       p.rankDelta = 0;
-      p.answers = {};
+      p.answers = {};p.missedSlides=[];
     });
 
     const participantList = session.participants.map(p => ({ id: p.id, name: p.name, phone: p.phone, score: p.score, rank: p.currentRank, connected: p.connected }));
@@ -1013,6 +1023,7 @@ io.on('connection', (socket) => {
     const qIdx = questionIndex !== undefined ? questionIndex : session.currentQuestionIndex;
     if(qIdx!==session.currentQuestionIndex || session.questions[qIdx]?.type!=='wordcloud'||word.trim().length>(session.questions[qIdx].wordcloudMode==='open'?250:35))return callback&&callback({success:false});
 
+    if(!eligibleForActivity(participant,qIdx))return callback&&callback({success:false,error:'This activity was completed before you joined.'});
     if (!session.wordCloudSubmissions[qIdx]) {
       session.wordCloudSubmissions[qIdx] = [];
     }
@@ -1071,7 +1082,7 @@ io.on('connection', (socket) => {
 
     const payload = {
       success: true,
-      isTrainer,...(isTrainer?{inviteToken:session.inviteToken,admission:admissionState(session)}:{}),
+      isTrainer,...(isTrainer?{inviteToken:session.inviteToken}:{}),
       sessionCode: session.code,
       trainerName: session.trainerName,
       status: session.status,
@@ -1089,7 +1100,7 @@ io.on('connection', (socket) => {
       completedQuestions: session.completedQuestions,
       liveAnswerCount: {
         answeredCount: completionCount(session),
-        totalParticipants: session.participants.length
+        totalParticipants: eligibleCount(session)
       },
       qaQuestions: session.qaQuestions || [],
       liveResults:isTrainer?liveSnapshot(session):undefined,
@@ -1115,7 +1126,7 @@ io.on('connection', (socket) => {
     }
 
     if (participantObj) {
-      payload.participant = publicParticipant(participantObj);payload.scorecard=scorecardFor(session,participantObj);
+      payload.participant = publicParticipant(participantObj);payload.missedSlides=participantObj.missedSlides||[];payload.scorecard=scorecardFor(session,participantObj);
       if(currQ?.type==='brain'){const own=(session.spatialSubmissions?.[session.currentQuestionIndex]||[]).find(e=>e.participantId===participantObj.id);if(own)payload.brainFeedback=personalBrainFeedback(currQ,own.response);}
       payload.isAnswerSubmitted=false;
       if (['pointmap','matching','simulation','research','brain'].includes(currQ?.type)) payload.isAnswerSubmitted=(session.spatialSubmissions?.[session.currentQuestionIndex]||[]).some(c=>c.participantId===participantObj.id);
@@ -1128,26 +1139,7 @@ io.on('connection', (socket) => {
       }
     }
 
-    if (session.questionState === 'revealed' && currQ) {
-      const currQA = analytics.questionAnalytics[session.currentQuestionIndex];
-      payload.revealData = {
-        ...spatialResults(session),
-        wordCloudWords:(session.wordCloudSubmissions?.[session.currentQuestionIndex]||[]).map(({text})=>text),
-        questionIndex: session.currentQuestionIndex,
-        correctAnswer: currQ.correctAnswer,
-        referenceCurve:currQ.type==='curve'?curveReference(currQ):undefined,
-        curves: currQ.type === 'curve' ? (session.curveSubmissions?.[session.currentQuestionIndex] || []).map(({participantId,...curve})=>curve) : undefined,
-        afterMedia: currQ.type === 'sequence' ? currQ.afterMedia : undefined,
-        afterPreset: currQ.type === 'sequence' ? currQ.afterPreset : undefined,
-        explanation: currQ.explanation,
-        optionDist: currQA.optionDist,
-        answeredCount: currQA.answeredCount,
-        notAnsweredCount: currQA.notAnsweredCount,
-        correctCount: currQA.correctCount,
-        accuracyPct: currQA.accuracyPct,
-        leaderboard: publicLeaderboard(session).slice(0,10)
-      };
-    }
+    if (session.questionState === 'revealed' && currQ) payload.revealData=revealedState(session,analytics);
 
     if (callback) callback(payload);
   });
@@ -1165,7 +1157,7 @@ io.on('connection', (socket) => {
   socket.on('leave_session',()=>{
     delete socket.data.pilotMembership;
     for(const session of sessions.values()){
-      if(session.trainerSocketId===socket.id){closeAdmissionWindow(session);session.trainerSocketId=null;socket.leave(session.code);}
+      if(session.trainerSocketId===socket.id){session.trainerSocketId=null;socket.leave(session.code);}
       const p=participantFor(session,socket);
       if(p){p.connected=false;p.socketId=null;socket.leave(session.code);io.to(session.code).emit('participants_updated',{participants:session.participants.map(publicParticipant),count:session.participants.length});}
     }
@@ -1173,7 +1165,7 @@ io.on('connection', (socket) => {
   // Disconnect handler
   socket.on('disconnect', () => {
     sessions.forEach(session => {
-      if(session.trainerSocketId===socket.id)closeAdmissionWindow(session);
+
       const p = session.participants.find(x => x.socketId === socket.id);
       if (p) {
         p.connected = false;

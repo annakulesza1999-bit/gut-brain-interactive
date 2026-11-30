@@ -1,18 +1,10 @@
-import React, { useState,useEffect } from 'react';
+import React, { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useQuiz } from '../../context/QuizContext';
 import { X, Copy, Check, Smartphone, Wifi, ExternalLink } from 'lucide-react';
 
 export default function QRCodeModal({ onClose }) {
-  const { sessionCode, serverInfo,inviteToken,role,sessionStatus,connected,admission,changeAdmission } = useQuiz();
-  const [now,setNow]=useState(Date.now()),[changing,setChanging]=useState(false),[admissionError,setAdmissionError]=useState('');
-  useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(id);},[]);
-  const serverNow=(admission?.serverNow||0)+Math.max(0,now-(admission?.receivedAt||now));
-  const remaining=Math.max(0,Math.ceil(((admission?.until||0)-serverNow)/1000));
-  const windowAllowed=sessionStatus==='paused'||(sessionStatus==='ready'&&admission?.closed);
-  const open=remaining>0&&windowAllowed;
-  const initialOpen=sessionStatus==='ready'&&!admission?.closed;
-  const updateAdmission=async()=>{if(changing||!connected||!changeAdmission)return;setChanging(true);setAdmissionError('');try{const result=await changeAdmission(!open);if(!result.success)setAdmissionError(result.error);}finally{setChanging(false);}};
+  const { sessionCode, serverInfo,inviteToken,sessionStatus } = useQuiz();
   const [copied, setCopied] = useState(false);
   const [copyError,setCopyError]=useState(false);
 
@@ -46,10 +38,10 @@ export default function QRCodeModal({ onClose }) {
         </div>
 
         <p className="text-xs text-slate-400 mb-6">
-          {serverInfo.pilot?'Scan the private invitation QR code while admission is open. Wi-Fi or mobile data works; no shared network is needed.':'Open the invitation on the device connected to this local server.'}
+          {serverInfo.pilot?'Scan the private invitation QR code at any time during the presentation. Wi-Fi or mobile data works; no shared network is needed.':'Open the invitation on the device connected to this local server.'}
         </p>
 
-        {serverInfo.pilot&&role==='trainer'&&<div className="mb-4 space-y-2 border rounded-xl p-3 text-sm text-left"><p role="status">{initialOpen?'Admission open until you start.':open?`Admission open for ${remaining} seconds.`:'Admission closed to new participants.'}</p>{windowAllowed&&<button type="button" className="w-full p-2 rounded-lg bg-blue-600 text-white disabled:opacity-50" disabled={changing||!connected} onClick={updateAdmission}>{changing?'Updating…':open?'Close admission now':'Open admission for 2 minutes'}</button>}{!initialOpen&&!windowAllowed&&sessionStatus==='running'&&<p className="text-xs">Pause the presentation to admit late participants.</p>}<p className="text-xs">The private link and 30-person limit still apply. Existing participants can reconnect at any time before expiry.</p>{admissionError&&<p role="alert" className="text-xs text-rose-700">{admissionError}</p>}</div>}
+        {serverInfo.pilot&&<p role="status" className="mb-4 text-sm">{sessionStatus==='finished'?'The session has ended.':'Joining stays open throughout the presentation. New participants start on the current slide with zero points. The private invitation and 30-person limit still apply.'}</p>}
         {/* QR Code Container */}
         <div className="inline-block max-w-full p-2 sm:p-4 bg-white rounded-2xl shadow-inner mb-6 [&>svg]:max-w-full [&>svg]:h-auto">
           <QRCodeSVG

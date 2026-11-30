@@ -16,7 +16,7 @@ export default function ParticipantResultScreen() {
     revealData, 
     lastAnswerResult, 
     selectedOption, 
-    currentQuestion, 
+    currentQuestion,currentQuestionIndex,missedSlides=[], 
     participantName,
     leaderboard,
     participants=[],scoreParticipants,
@@ -77,7 +77,7 @@ export default function ParticipantResultScreen() {
         </div>
 
         <h2 className="text-xl sm:text-2xl font-black tracking-tight mb-2">
-          {isCorrect ? 'Correct!' : selectedOption === null ? 'Time Expired' : 'Incorrect'}
+          {isCorrect ? 'Correct!' : selectedOption === null ? (missedSlides.includes(currentQuestionIndex)?'Joined after this activity':'Time Expired') : 'Incorrect'}
         </h2>
 
         {/* Score Breakdown Pill */}

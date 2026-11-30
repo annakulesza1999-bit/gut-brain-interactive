@@ -71,7 +71,7 @@ test('loopback session: '+N+' participants, all activity families, auth and priv
  assert.equal((await ack(intruder,'reconnect_trainer',{sessionCode})).success,false);
  assert.equal((await ack(intruder,'get_session_state',{sessionCode,role:'participant'})).success,false);
  const started=event(presenter,'trainer_question',q=>q.index===0);presenter.emit('start_quiz',{sessionCode});await started;
- if(pilot){const denied=await ack(intruder,'join_session',{sessionCode,nickname:'Late join',...invite});assert.equal(denied.success,false);assert.match(denied.error,/closed/);}
+ if(pilot){const denied=await ack(intruder,'join_session',{sessionCode,nickname:'Late join',...invite});assert.equal(denied.success,false);assert.equal(denied.error,'Session is full.');}
  const first=event(students[0],'text_reveal_updated');presenter.emit('reveal_text_line',{sessionCode,questionIndex:0});assert.deepEqual((await first).visibleLines,['First']);
  const second=event(students[0],'text_reveal_updated');presenter.emit('next_question',{sessionCode});assert.deepEqual((await second).visibleLines,['First','Second']);
  async function advance(index){const arrived=event(presenter,'trainer_question',q=>q.index===index);presenter.emit('next_question',{sessionCode});await arrived;}

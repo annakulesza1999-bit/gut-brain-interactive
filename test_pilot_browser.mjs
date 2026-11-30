@@ -67,7 +67,8 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  await phone.getByRole('button',{name:'Close audience questions'}).click();
  async function phoneFit(){const m=await phone.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,header:document.querySelector('.gm-mobile-header').getBoundingClientRect().height,body:document.querySelector('.gm-participant-content').getBoundingClientRect().width}));assert.ok(m.scroll<=m.width+1,JSON.stringify(m));assert.ok(m.header<=56,JSON.stringify(m));assert.ok(m.body>=m.width-2,JSON.stringify(m));}await phoneFit();await fitWidths('.gm-participant-content');await phone.setViewportSize({width:320,height:640});await phoneFit();await phone.setViewportSize({width:390,height:720});
  await host.getByRole('button',{name:'Full screen',exact:true}).click();await host.locator('.gm-live-fullscreen').waitFor();const bounds=await host.locator('.gm-slide-viewport').evaluate(e=>({w:e.clientWidth,h:e.clientHeight,vw:innerWidth,vh:innerHeight}));assert.ok(bounds.w>=bounds.vw-2&&bounds.h>=bounds.vh-2,JSON.stringify(bounds));await host.mouse.move(500,300);await host.waitForFunction(()=>getComputedStyle(document.querySelector('.gm-live-toolbar')).opacity==='0');await host.mouse.move(510,310);await host.waitForFunction(()=>getComputedStyle(document.querySelector('.gm-live-toolbar')).opacity==='1');await host.getByRole('button',{name:'Exit full screen',exact:true}).click();
- await guest.goto(guestLink);await guest.getByText('Private invitation received.',{exact:true}).waitFor();await guest.getByLabel('Nickname').fill('Late guest');await guest.getByRole('button',{name:'Join session'}).click();await guest.getByText('Invitation invalid, expired or joining is closed.',{exact:true}).waitFor();
+ // The same private link will be used later; a bare code remains insufficient.
+ await guest.goto(guestLink.split('#')[0]);await guest.getByLabel('Nickname').fill('Late guest');await guest.getByRole('button',{name:'Join session'}).click();await guest.getByText('Invitation invalid, expired or joining is closed.',{exact:true}).waitFor();
  await host.getByRole('button',{name:'Next Question',exact:true}).click();await phone.getByRole('heading',{name:'Pilot question'}).waitFor();await phoneFit();await fitWidths('.gm-participant-content');await phone.getByRole('button',{name:/Correct/}).click();await phone.getByText('Answer submitted',{exact:false}).waitFor();await host.getByRole('button',{name:'Reveal Answer'}).click();
  let strip=phone.getByRole('button',{name:'Open personal scorecard'});await strip.getByText('1 point',{exact:true}).waitFor();await fitWidths('.gm-participant-content');await phone.reload();await strip.getByText('1 point',{exact:true}).waitFor();await strip.getByText('Blue Fox',{exact:true}).waitFor();await strip.getByText('Rank 1/1',{exact:true}).waitFor();
  // A new tab never silently inherits the active role. Opted-in recovery is explicit.
@@ -81,18 +82,17 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  await studentContext.setOffline(false);
  await phone.getByRole('heading',{name:'Skip without reveal'}).waitFor();await strip.getByText('1 point',{exact:true}).waitFor();await phone.getByRole('button',{name:/Correct/}).click();await phone.getByText('Answer submitted',{exact:false}).waitFor();assert.equal(await phone.locator('.gm-submitted-note').evaluate(e=>getComputedStyle(e).color),'rgb(22, 76, 80)');await phoneFit();await phone.setViewportSize({width:320,height:640});await phoneFit();await phone.setViewportSize({width:390,height:720});
  await host.getByRole('button',{name:'Next Question',exact:true}).click();await phone.getByRole('heading',{name:'Pilot ending'}).waitFor();await strip.getByText('2 points',{exact:true}).waitFor();
- // Admit a late participant only while paused, then resume and close admission.
- await host.getByRole('button',{name:'Pause',exact:true}).click();
- await host.getByRole('button',{name:'Resume',exact:true}).waitFor();
- await host.locator('button[title="Show QR Code for Mobile Joining"]').click();
- await host.getByRole('button',{name:'Open admission for 2 minutes',exact:true}).click();
- await host.getByRole('button',{name:'Close admission now',exact:true}).waitFor();
- await guest.getByRole('button',{name:'Join session',exact:true}).click();
- try{await guest.getByRole('heading',{name:'Pilot ending'}).waitFor({timeout:15000});}catch(e){console.error('Late admission diagnostics:',JSON.stringify({alert:await guest.getByRole('alert').allTextContents(),headings:await guest.getByRole('heading').allTextContents(),errors}));throw e;}
+ // Join with the original QR invitation while the presenter is still running.
+ await guest.goto(guestLink);await guest.getByText('Private invitation received.',{exact:true}).waitFor();
+ await guest.getByLabel('Nickname').fill('Late guest');await guest.getByRole('button',{name:'Join session',exact:true}).click();
+ await guest.getByRole('heading',{name:'Pilot ending'}).waitFor();
  await guest.getByRole('button',{name:'Open personal scorecard'}).getByText('0 points',{exact:true}).waitFor();
- await host.getByRole('button',{name:'Close QR code'}).click();
- await host.getByRole('button',{name:'Resume',exact:true}).click();
- await host.getByRole('button',{name:'Pause',exact:true}).waitFor();
+ // Revisiting a missed quiz cannot grant retroactive credit.
+ await host.getByRole('button',{name:'Previous',exact:true}).click();
+ await guest.getByText('This activity took place before you joined. No points can be earned for it. You can participate in the next available activity.',{exact:true}).waitFor();
+ assert.equal(await guest.getByRole('button',{name:/Correct/}).count(),0);
+ await host.getByRole('button',{name:'Next Question',exact:true}).click();
+ await guest.getByRole('heading',{name:'Pilot ending'}).waitFor();
  // Grade the fixed atlas in a real protected live session through the polling-only, bandwidth-limited proxy.
  await guest.route('**/atlas/brain.glb',r=>r.abort('failed'));
  await phone.route('**/atlas/brain.glb',r=>r.abort('failed'));

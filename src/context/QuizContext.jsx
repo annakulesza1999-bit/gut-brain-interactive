@@ -33,8 +33,7 @@ export function QuizProvider({ children }) {
   const [sessionCode,setSessionCode]=useState(initialTab.code);
   
   const [inviteToken,setInviteToken]=useState('');
-  const [admission,setAdmission]=useState({closed:false,until:0,serverNow:0});
-  const applyAdmission=useCallback(data=>{if(data)setAdmission({...data,receivedAt:Date.now()});},[]);
+  const [missedSlides,setMissedSlides]=useState([]);
   const [sessionStatus, setSessionStatus] = useState('ready'); // 'ready' | 'running' | 'paused' | 'finished'
   const [timerDuration, setTimerDuration] = useState(30);
   const [activeDuration,setActiveDuration]=useState(30);
@@ -122,8 +121,8 @@ export function QuizProvider({ children }) {
       if(err){setErrorMessage('Could not synchronize the session. Check your internet connection and keep this tab open.');return;}
       if (res && res.success) {
         setErrorMessage(null);clearAnswerAttempt();
-        if(res.isTrainer){setInviteToken(res.inviteToken||'');applyAdmission(res.admission);}
-        if(res.participant?.name)setParticipantName(res.participant.name);if(Array.isArray(res.scorecard))setScorecard(res.scorecard);
+        if(res.isTrainer){setInviteToken(res.inviteToken||'');}
+        if(res.participant?.name){setParticipantName(res.participant.name);setMissedSlides(res.missedSlides||[]);}if(Array.isArray(res.scorecard))setScorecard(res.scorecard);
         setSessionStatus(res.status);
         setCurrentQuestionIndex(res.currentQuestionIndex);
         setQuestionState(res.questionState);
@@ -174,7 +173,7 @@ export function QuizProvider({ children }) {
         }
       }else if(res?.success===false){setErrorMessage(res.error||'Session expired. Join again.');if(['Session not active','Session authentication required.','Leave your current session first.'].includes(res.error)){if(res.error!=='Leave your current session first.'){saveToken(role,sessionCode,'');if(role==='participant')forgetRecovery(sessionCode);}setRole(null);setSessionCode('');tabRemove('dw_session_code');}}
     });
-  }, [sessionCode, role, applyActivityUI, clearAnswerAttempt,applyAdmission]);
+  }, [sessionCode, role, applyActivityUI, clearAnswerAttempt]);
 
   // Listen to Socket events
   useEffect(() => {
@@ -192,7 +191,7 @@ export function QuizProvider({ children }) {
     };
 
     const handleQuizStarted = (data) => {
-      setAdmission({closed:true,until:0});clearAnswerAttempt();setErrorMessage(null);
+      clearAnswerAttempt();setErrorMessage(null);
       setSessionStatus('running');
       setCurrentQuestionIndex(data.currentQuestionIndex || 0);
       setTotalQuestions(data.totalQuestions || 20);
@@ -279,11 +278,11 @@ export function QuizProvider({ children }) {
     };
 
     const handleQuizResumed = () => {
-      setAdmission({closed:true,until:0});setSessionStatus('running');
+      setSessionStatus('running');
     };
 
     const handleQuizFinished = (data) => {
-      clearAnswerAttempt();setAdmission({closed:true,until:0});setSessionStatus('finished');
+      clearAnswerAttempt();setSessionStatus('finished');
       setQuestionState('closed');
       soundFX.playFanfare();
       if (data.analytics) setAnalytics(data.analytics);
@@ -291,7 +290,7 @@ export function QuizProvider({ children }) {
     };
 
     const handleQuizRestarted = (data) => {
-      setAdmission({closed:true,until:0});clearAnswerAttempt();setErrorMessage(null);
+      setMissedSlides([]);clearAnswerAttempt();setErrorMessage(null);
       setSessionStatus('ready');
       setCurrentQuestionIndex(0);
       setQuestionState('active');
@@ -410,7 +409,7 @@ export function QuizProvider({ children }) {
       customQuestions,presenterSecret
     }, (res) => {
       if (res && res.success) {
-        saveToken('trainer',res.sessionCode,res.trainerToken);setInviteToken(res.inviteToken||'');applyAdmission(res.admission);if(res.joinUrl)setServerInfo({ip:new URL(res.joinUrl).host,joinUrl:res.joinUrl,pilot:!!res.inviteToken});
+        saveToken('trainer',res.sessionCode,res.trainerToken);setInviteToken(res.inviteToken||'');if(res.joinUrl)setServerInfo({ip:new URL(res.joinUrl).host,joinUrl:res.joinUrl,pilot:!!res.inviteToken});
         setSessionCode(res.sessionCode);
         setRole('trainer');
         setParticipants([]);
@@ -432,7 +431,7 @@ export function QuizProvider({ children }) {
       trainerName: cleanName,trainerToken:readToken('trainer',cleanCode)
     }, (res) => {
       if (res && res.success) {
-        setInviteToken(res.inviteToken||'');applyAdmission(res.admission);setSessionCode(cleanCode);
+        setInviteToken(res.inviteToken||'');setSessionCode(cleanCode);
         setTrainerName(res.trainerName || cleanName);
         setRole('trainer');
         setSessionStatus(res.status || 'ready');
@@ -490,7 +489,7 @@ export function QuizProvider({ children }) {
         setSessionCode(cleanCode);
         saveToken('participant',cleanCode,res.participantToken);saveToken('joinAttempt',cleanCode,'');
         setRecoveryNotice('');if(remember||resumeSaved){if(!saveRecovery(cleanCode,res.participantToken,res.sessionExpiresAt))setRecoveryNotice('This browser could not save participation for reopening. Keep this tab open.');}
-        setParticipantName(res.participant?.name||'Participant');setScorecard(res.scorecard||[]);
+        setParticipantName(res.participant?.name||'Participant');setScorecard(res.scorecard||[]);setMissedSlides(res.missedSlides||[]);setRevealData(res.revealData??null);setLastAnswerResult(res.lastAnswerResult??null);
         setParticipantPhone('');
         setRole('participant');setInviteToken('');
         if(location.hash)history.replaceState(null,'',location.pathname+location.search);
@@ -568,7 +567,7 @@ export function QuizProvider({ children }) {
   }, [sessionCode]);
 
   const resetToHome = useCallback(() => {
-    clearAnswerAttempt();setErrorMessage(null);setRecoveryNotice('');setAdmission({closed:false,until:0});
+    clearAnswerAttempt();setErrorMessage(null);setRecoveryNotice('');setMissedSlides([]);
     setRole(null);
     setTrainerName('');
     setParticipantName('');
@@ -599,15 +598,6 @@ export function QuizProvider({ children }) {
       saveToken('trainer',sessionCode,'');resetToHome();resolve({success:true});
     });
   }),[role,sessionCode,resetToHome,syncStateWithServer]);
-
-  const changeAdmission=useCallback(open=>new Promise(resolve=>{
-    if(role!=='trainer'||!sessionCode||!socket.connected)return resolve({success:false,error:'Reconnect to the session before changing admission.'});
-    socket.timeout(8000).emit('set_admission',{sessionCode,trainerToken:readToken('trainer',sessionCode),open},(err,res)=>{
-      if(err){syncStateWithServer();return resolve({success:false,error:'Admission change not confirmed. Check the connection.'});}
-      if(res?.success)applyAdmission(res.admission);
-      resolve(res||{success:false,error:'Could not change admission.'});
-    });
-  }),[role,sessionCode,applyAdmission,syncStateWithServer]);
 
   const sendReaction = useCallback((emoji) => {
     if (!sessionCode || !emoji) return;
@@ -725,7 +715,7 @@ export function QuizProvider({ children }) {
       revealData,liveResults,brainFeedback,
       liveAnswerCount,
       connected,
-      serverInfo,inviteToken,admission,changeAdmission,
+      serverInfo,inviteToken,missedSlides,
       errorMessage,recoveryNotice,
       setErrorMessage,
       createSession,

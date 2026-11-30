@@ -22,7 +22,7 @@ export default function ParticipantQuestionScreen() {
     currentQuestionIndex,
     totalQuestions,
     selectedOption,
-    isAnswerSubmitted,answerPending,connected,errorMessage,
+    isAnswerSubmitted,answerPending,connected,errorMessage,missedSlides=[],
     timeRemaining,
     timerDuration,activeDuration,
     submitAnswer,
@@ -121,7 +121,7 @@ export default function ParticipantQuestionScreen() {
           </div>
         )}
 
-        {currentQuestion.type==='brain'?<BrainInput key={currentQuestionIndex} question={currentQuestion}/> : currentQuestion.type==='research'?<ResearchInput key={currentQuestionIndex} question={currentQuestion}/> : currentQuestion.type==='simulation'?<SimulationInput key={currentQuestionIndex} question={currentQuestion}/> : ['pointmap','matching'].includes(currentQuestion.type)? <SpatialInput key={currentQuestionIndex} question={currentQuestion}/> : currentQuestion.type === 'text' ? <TextSlide question={currentQuestion}/> : currentQuestion.type === 'curve' ? <CurveInput key={currentQuestionIndex} question={currentQuestion}/> : currentQuestion.type === 'wordcloud' ? (
+        {missedSlides.includes(currentQuestionIndex)&&currentQuestion.type!=='text'?<div className="p-4 rounded-xl border space-y-2"><h2>{currentQuestion.question}</h2><p role="status">This activity took place before you joined. No points can be earned for it. You can participate in the next available activity.</p></div>:currentQuestion.type==='brain'?<BrainInput key={currentQuestionIndex} question={currentQuestion}/> : currentQuestion.type==='research'?<ResearchInput key={currentQuestionIndex} question={currentQuestion}/> : currentQuestion.type==='simulation'?<SimulationInput key={currentQuestionIndex} question={currentQuestion}/> : ['pointmap','matching'].includes(currentQuestion.type)? <SpatialInput key={currentQuestionIndex} question={currentQuestion}/> : currentQuestion.type === 'text' ? <TextSlide question={currentQuestion}/> : currentQuestion.type === 'curve' ? <CurveInput key={currentQuestionIndex} question={currentQuestion}/> : currentQuestion.type === 'wordcloud' ? (
           <WordCloudInput key={currentQuestionIndex} question={currentQuestion} />
         ) : (
           <>
@@ -186,7 +186,7 @@ export default function ParticipantQuestionScreen() {
       {answerPending&&<p role="status" className="mt-3 text-sm">Submitting answer… waiting for server confirmation.</p>}
       {errorMessage&&<p role="alert" className="mt-3 text-sm text-rose-700">{errorMessage}</p>}
       {/* Answer Submitted Sticky Feedback */}
-      {isAnswerSubmitted && !['wordcloud','curve','text','pointmap','matching','simulation','research','brain'].includes(currentQuestion.type) && (
+      {isAnswerSubmitted && !missedSlides.includes(currentQuestionIndex) && !['wordcloud','curve','text','pointmap','matching','simulation','research','brain'].includes(currentQuestion.type) && (
         <div className="gm-submitted-note mt-6 mb-4 p-4 rounded-2xl bg-emerald-950/60 border border-emerald-500/50 text-slate-100 flex items-center justify-center gap-2.5 animate-slide-up shadow-xl">
           <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
           <span className="font-extrabold text-xs sm:text-sm">
