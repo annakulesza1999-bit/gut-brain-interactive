@@ -8,7 +8,7 @@ export default function FlatAtlasMap({markers=[],targets=[],onPick,onStatus}){
  useEffect(()=>{let active=true;const controller=new AbortController(),images=[];
  const report=(s,msg='')=>{if(active){setStatus(s);setNotice(msg);latest.current?.(s);}};
  report('loading');setData(null);setCursor(null);
- const timeout=setTimeout(()=>{if(active){report('error','The 2D map did not load. Check your connection and retry.');active=false;controller.abort();images.forEach(i=>i.src='');}},15000);
+ const timeout=setTimeout(()=>{if(active){report('error','The 2D map did not load. Check your connection and retry.');active=false;controller.abort();images.forEach(i=>i.src='');}},30000);
  const image=url=>new Promise((resolve,reject)=>{const i=new Image();images.push(i);i.onload=()=>resolve(i);i.onerror=()=>reject(Error('Map image unavailable'));i.src=url;});
  (async()=>{const r=await fetch(base+'manifest.json',{signal:controller.signal});if(!r.ok)throw Error('Map unavailable');const manifest=await r.json();if(manifest.atlas!==ATLAS_VERSION)throw Error('Map version mismatch');
  const [img,mask]=await Promise.all([image(base+mode+'.png'),image(base+mode+'-mask.png')]);if(!active)return;
