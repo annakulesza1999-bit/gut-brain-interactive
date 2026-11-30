@@ -8,7 +8,7 @@ import {pathToFileURL} from 'node:url';
 import {randomBytes} from 'node:crypto';
 const {chromium,webkit,firefox}=await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
-test('private pilot: actual presenter and independent phones, invite, nickname, start lock, points and reconnect', {timeout:210000},async t=>{
+test('private pilot: actual presenter and independent phones, invite, nickname, continuous admission, points and reconnect', {timeout:210000},async t=>{
  const listener=createServer();listener.listen(0,'127.0.0.1');await once(listener,'listening');const port=listener.address().port;await new Promise(r=>listener.close(r));
  const url='http://127.0.0.1:'+port,secret=randomBytes(32).toString('hex');
  const server=spawn(process.execPath,['server/index.js'],{env:{...process.env,NODE_ENV:'test',PORT:String(port),GM_PILOT_TEST:'1',GM_PUBLIC_ORIGIN:url,GM_PRESENTER_SECRET:secret},stdio:['ignore','pipe','pipe']});t.after(()=>server.kill());
@@ -17,7 +17,9 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  const hostContext=await browser.newContext({viewport:{width:1366,height:900}}),host=await hostContext.newPage();
  const studentContext=await browser.newContext({viewport:{width:390,height:720},...(process.env.GM_BROWSER==='firefox'?{}:{isMobile:true}),hasTouch:true});let phone=await studentContext.newPage();
  const guestContext=await browser.newContext({viewport:{width:390,height:720}}),guest=await guestContext.newPage();
- const errors=[];for(const p of [host,phone,guest])p.on('pageerror',e=>errors.push(e.message));
+ const errors=[],networkDiagnostics=[];let faultUntil=0;
+ function capture(page,label){page.on('pageerror',e=>{const message=e.message;const expected=process.env.GM_BROWSER==='webkit'&&label==='phone'&&Date.now()<=faultUntil&&message.includes('/127.0.0.1:'+port+'/socket.io/')&&message.includes('transport=polling')&&message.endsWith('due to access control checks.');if(expected){networkDiagnostics.push({label,kind:'WebKit polling error during deliberate outage'});}else errors.push({label,message});});}
+ capture(host,'host');capture(phone,'phone');capture(guest,'guest');
  // Actual loopback HTTP proxy (synthetic only), refusing all WebSocket upgrades.
  // Forward the canonical test origin to the protected upstream server.
  let rejectedUpgrades=0,pollingResponses=0,flatBytes=0,flatTransferMs=0;
@@ -45,7 +47,7 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  await phone.goto(link);await phone.getByRole('heading',{name:'Join a session'}).waitFor();
   await phone.getByText('Connected to the server.',{exact:true}).waitFor();
   await phone.getByLabel('Nickname').fill('Blue Fox');
-  await studentContext.setOffline(true);
+  faultUntil=Date.now()+15000;await studentContext.setOffline(true);
   await phone.waitForFunction(()=>navigator.onLine===false||document.body.textContent.includes('Connecting to the server…'));
   await phone.getByRole('button',{name:'Join session'}).click();
   await phone.getByText('Not connected yet. Check your internet connection, then try Join session again.',{exact:true}).waitFor();
@@ -59,7 +61,7 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  // The audience Q&A must preserve an unsent draft during a network failure.
  await phone.getByRole('button',{name:'Audience Q&A',exact:true}).click();
  const qa=phone.getByPlaceholder('Ask a technical doubt or question to the class...');await qa.fill('Synthetic question during outage');
- await studentContext.setOffline(true);await phone.waitForFunction(()=>navigator.onLine===false);
+ faultUntil=Date.now()+15000;await studentContext.setOffline(true);await phone.waitForFunction(()=>navigator.onLine===false);
  await phone.getByRole('button',{name:'Ask',exact:true}).click();
  await phone.getByText('Not connected. Your question is preserved; reconnect and try again.',{exact:true}).waitFor();assert.equal(await qa.inputValue(),'Synthetic question during outage');
  await studentContext.setOffline(false);await phone.waitForFunction(()=>navigator.onLine===true);await phone.getByText('Connected',{exact:true}).waitFor();
@@ -73,9 +75,9 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  let strip=phone.getByRole('button',{name:'Open personal scorecard'});await strip.getByText('1 point',{exact:true}).waitFor();await fitWidths('.gm-participant-content');await phone.reload();await strip.getByText('1 point',{exact:true}).waitFor();await strip.getByText('Blue Fox',{exact:true}).waitFor();await strip.getByText('Rank 1/1',{exact:true}).waitFor();
  // A new tab never silently inherits the active role. Opted-in recovery is explicit.
  const another=await studentContext.newPage();await another.goto(link.split('#')[0]);await another.getByRole('heading',{name:'Join a session'}).waitFor();await another.getByRole('button',{name:'Resume saved participation'}).waitFor();assert.equal(await another.getByRole('button',{name:'Open personal scorecard'}).count(),0);
- await phone.close();phone=another;phone.on('pageerror',e=>errors.push(e.message));await phone.getByRole('button',{name:'Resume saved participation'}).click();strip=phone.getByRole('button',{name:'Open personal scorecard'});await strip.getByText('1 point',{exact:true}).waitFor();await strip.getByText('Blue Fox',{exact:true}).waitFor();await strip.getByText('Rank 1/1',{exact:true}).waitFor();
+ await phone.close();phone=another;capture(phone,'phone');await phone.getByRole('button',{name:'Resume saved participation'}).click();strip=phone.getByRole('button',{name:'Open personal scorecard'});await strip.getByText('1 point',{exact:true}).waitFor();await strip.getByText('Blue Fox',{exact:true}).waitFor();await strip.getByText('Rank 1/1',{exact:true}).waitFor();
  // Network outage during slide transition: block polling and interrupt the active connection.
- await studentContext.setOffline(true);
+ faultUntil=Date.now()+15000;await studentContext.setOffline(true);
  await host.getByRole('button',{name:'Next Question',exact:true}).click();
  await host.getByRole('heading',{name:'Skip without reveal'}).waitFor();
  await delay(800);
@@ -116,5 +118,6 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  await host.getByRole('heading',{name:'My presentations'}).waitFor();
  await phone.getByText('The presenter closed this session. Open a new invitation to join again.',{exact:true}).waitFor();assert.equal(await phone.getByRole('button',{name:'Resume saved participation'}).count(),0);
  assert.deepEqual(errors,[]);
+ console.log('Expected fault-injection network diagnostics:',JSON.stringify(networkDiagnostics));
  console.log('Verified actual browser invitation, presenter auth, start lock, score and reconnect.');
 });
