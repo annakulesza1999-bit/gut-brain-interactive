@@ -833,7 +833,13 @@ io.on('connection', (socket) => {
     if (!session || session.trainerSocketId!==socket.id) return;
     if (!Number.isInteger(questionIndex)||questionIndex < 0 || questionIndex >= session.questions.length) return;
 
-    if(session.currentQuestionIndex!==questionIndex&&session.status!=='ready')session.pastActivityIndices.add(session.currentQuestionIndex);
+    if(session.currentQuestionIndex!==questionIndex&&['running','paused'].includes(session.status)){
+      const previous=session.questions[session.currentQuestionIndex];
+      // Direct navigation has the same scoring boundary as Next: accepted
+      // answers are finalized without revealing the previous slide.
+      if(previous?.type!=='text'&&!isExploreSimulation(previous)&&session.questionState==='active')autoCloseQuestion(session,false);
+      session.pastActivityIndices.add(session.currentQuestionIndex);
+    }
     session.currentQuestionIndex = questionIndex;
     session.questionState = 'active';
     session.questionStartTime = Date.now();

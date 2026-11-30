@@ -53,6 +53,27 @@ test('30 simultaneous seats with staggered late arrivals, slide races, duplicate
  const states=await Promise.all(clients.map(s=>ack(s,'get_session_state',{sessionCode})));
  for(let i=0;i<30;i++){assert.equal(states[i].participant.score,i<5?2:1);assert.deepEqual(states[i].missedSlides,records.get(i).missed);}
  const stats=await ack(host,'get_session_state',{sessionCode});assert.equal(stats.liveAnswerCount.totalParticipants,30);assert.equal(stats.analytics.questionAnalytics[10].correctCount,30);assert.equal(stats.analytics.questionAnalytics[10].accuracyPct,100);
+ // Repeated actual disconnections, changing transport and reconnecting by private token.
+ let recovered=0;for(let round=0;round<3;round++){const indices=Array.from({length:10},(_,i)=>round*10+i);await Promise.all(indices.map(async i=>{clients[i].disconnect();clients[i]=await connect(i+round+1);const r=await ack(clients[i],'get_session_state',{sessionCode,participantToken:records.get(i).token});assert.ok(r.success);assert.equal(r.participant.id,records.get(i).id);assert.equal(r.participant.score,i<5?2:1);assert.deepEqual(r.missedSlides,records.get(i).missed);recovered++;}));}
+ // Run a second isolated classroom concurrently; a private credential or code from one must not grant access to the other.
+ const secondHost=await connect(1),secondStudent=await connect(0);const second=await ack(secondHost,'create_session',{customQuestions:qs,presenterSecret:secret,timerDuration:0});assert.ok(second.success);
+ const secondJoin=await ack(secondStudent,'join_session',{sessionCode:second.sessionCode,inviteToken:second.inviteToken,nickname:'Other classroom'});assert.ok(secondJoin.success);
+ assert.equal((await ack(extra,'join_session',{sessionCode:second.sessionCode,inviteToken,nickname:'Wrong invitation'})).success,false);
+ assert.equal((await ack(clients[0],'get_session_state',{sessionCode:second.sessionCode,participantToken:secondJoin.participantToken})).success,false);
+ const secondStarted=wait(secondHost,'trainer_question',q=>q.index===0);secondHost.emit('start_quiz',{sessionCode:second.sessionCode});await secondStarted;
+ assert.ok((await ack(secondStudent,'submit_answer',{sessionCode:second.sessionCode,questionIndex:0,selectedOption:1})).success);
+ // Accepted answers must survive direct navigation, even when further answers race it.
+ await move(7);await Promise.all(Array.from({length:5},(_,i)=>score(i,7)));
+ const racing=Promise.all(clients.slice(5).map(s=>ack(s,'submit_answer',{sessionCode,questionIndex:7,selectedOption:1})));
+ await move(8);const outcome=await racing,accepted=5+outcome.filter(r=>r.success).length;
+ const afterRace=await Promise.all(clients.map(s=>ack(s,'get_session_state',{sessionCode})));
+ for(let i=0;i<30;i++){const won=i<5||outcome[i-5].success;assert.equal(afterRace[i].participant.score,(i<5?2:1)+(won?1:0));}
+ const raceStats=await ack(host,'get_session_state',{sessionCode});assert.equal(raceStats.analytics.questionAnalytics[7].correctCount,accepted);
+ const stale=await Promise.all(clients.map(s=>ack(s,'submit_answer',{sessionCode,questionIndex:7,selectedOption:1})));assert.ok(stale.every(r=>!r.success));
+ // The second classroom's accepted answer must still be independent.
+ const secondRevealed=wait(secondHost,'answer_revealed');secondHost.emit('reveal_answer',{sessionCode:second.sessionCode});await secondRevealed;
+ const secondState=await ack(secondStudent,'get_session_state',{sessionCode:second.sessionCode});assert.equal(secondState.participant.score,1);assert.equal(secondState.currentQuestionIndex,0);assert.equal(secondState.participantsCount,1);
+ console.log('Navigation/reconnection stress:',JSON.stringify({recovered,acceptedDuringRace:accepted,rejectedDuringRace:30-accepted,staleRejected:30,isolatedSessions:2}));
  await move(11);const finished=wait(host,'quiz_finished');host.emit('next_question',{sessionCode,advance:true});await finished;
  assert.equal((await ack(extra,'join_session',{sessionCode,inviteToken,nickname:'After finish'})).success,false);
  console.log('Concurrent arrival stress passed:',JSON.stringify({participants:30,lateArrivals:25,recoveredSeats:4,blockedRetroactiveSubmissions:25,blockedDuplicateSubmissions:30,firstActivityCorrect:5,finalActivityCorrect:30}));
