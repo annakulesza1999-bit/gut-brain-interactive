@@ -17,6 +17,16 @@ export function allowedRequest(cfg,req){
  if(!cfg)return false;
  return req.headers.host===cfg.host&&(!req.headers.origin||req.headers.origin===cfg.origin)&&req.headers['sec-fetch-site']!=='cross-site';
 }
+// Only the public HTML entry point may be opened by a cross-site document
+// navigation (e.g. email, QR scanner or Render dashboard). Never use this
+// exception for API calls, subresources, iframes or Socket.IO handshakes.
+export function entryNavigationAllowed(cfg,req){
+ if(!cfg||req.method!=='GET'||req.path!=='/')return false;
+ const h=req.headers;
+ return h.host===cfg.host&&(!h.origin||h.origin===cfg.origin)&&
+ h['sec-fetch-site']==='cross-site'&&h['sec-fetch-mode']==='navigate'&&
+ h['sec-fetch-dest']==='document'&&(!cfg.production||h['x-forwarded-proto']==='https');
+}
 export function isExpired(session,now,lifetimeMs){return now-session.createdAt>=lifetimeMs;}
 export function rateAllowed(state,now,limit,windowMs){
  if(!state.start||now-state.start>=windowMs){state.start=now;state.count=0;}

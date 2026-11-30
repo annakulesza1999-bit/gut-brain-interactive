@@ -27,6 +27,14 @@ test('production pilot fails closed and only admits authenticated sessions behin
  const info=await http('/api/info');assert.equal(info.status,200);assert.equal(JSON.parse(info.body).joinUrl,origin);assert.ok(info.headers['strict-transport-security']);assert.equal(info.headers['cache-control'],'no-store');
  assert.equal((await http('/api/reset',headers,'POST')).status,403);assert.equal((await http('/api/students')).status,403);assert.equal((await http('/api/questions')).status,403);
  assert.equal((await http('/')).status,200);
+ const nav={Host:host,'X-Forwarded-Proto':'https','Sec-Fetch-Site':'cross-site','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
+ const entry=await http('/?code=GM-SYNTHETIC',nav);assert.equal(entry.status,200);assert.match(entry.headers['content-type'],/text\/html/);assert.match(entry.body,/<html/i);
+ assert.equal((await http('/api/info',nav)).status,403);
+ assert.equal((await http('/socket.io/?EIO=4&transport=polling',nav)).status,403);
+ assert.equal((await http('/',{...nav,'Sec-Fetch-Dest':'iframe'})).status,403);
+ assert.equal((await http('/',{...nav,Origin:'https://evil.invalid'})).status,403);
+ assert.equal((await http('/',{...nav,'X-Forwarded-Proto':'http'})).status,403);
+ assert.equal((await http('/',nav,'POST')).status,403);
  // A real HTTP forwarding proxy sets the canonical Host and TLS forwarding headers.
  // Node's polling XHR implementation may restrict synthetic Host headers.
  const proxy=createHttpServer((req,res)=>{const upstream=request(url+req.url,{method:req.method,headers:{...req.headers,...headers}},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res);});upstream.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});req.pipe(upstream);});

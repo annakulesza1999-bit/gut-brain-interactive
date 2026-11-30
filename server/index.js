@@ -3,7 +3,7 @@ import {simpleScoring,simpleSession,scoreWithPolicy,sharedRanks,cleanNickname,sc
 import {curveReference} from '../src/activities.js';
 import {personalBrainFeedback} from '../src/anatomyActivities.js';
 import {randomBytes} from 'node:crypto';
-import {pilotConfig,equalSecret,allowedRequest,isExpired,rateAllowed,renderPilotConfig,renderRequestAllowed,admissionOpen,missedAtJoin,eligibleForActivity} from './pilotPolicy.js';
+import {pilotConfig,equalSecret,allowedRequest,isExpired,rateAllowed,renderPilotConfig,renderRequestAllowed,entryNavigationAllowed,admissionOpen,missedAtJoin,eligibleForActivity} from './pilotPolicy.js';
 import {launchProblem} from '../src/presentations.js';
 import express from 'express';
 import { createServer } from 'http';
@@ -43,7 +43,7 @@ const PORT = process.env.PORT || 3000;
 app.use((req,res,next)=>{
   res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');
   if(pilot?.production){res.setHeader('Strict-Transport-Security','max-age=31536000');res.setHeader('Cache-Control','no-store');if(req.method==='GET'&&req.path==='/healthz'&&allowedRequest(pilot,req))return res.status(200).type('text').send('ok');}
-  if(pilot){if(!requestAllowed(req))return res.status(403).json({error:'Origin not allowed'});return next();}
+  if(pilot){if(!requestAllowed(req)&&!entryNavigationAllowed(pilot,req))return res.status(403).json({error:'Origin not allowed'});return next();}
   if(!['localhost','127.0.0.1'].includes(req.hostname))return res.status(403).json({error:'Local preview only'});
   if(req.headers.origin&&!/^http:\/\/(localhost|127\.0\.0\.1):[0-9]+$/.test(req.headers.origin))return res.status(403).json({error:'Local preview only'});
   next();

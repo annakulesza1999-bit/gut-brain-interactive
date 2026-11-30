@@ -44,7 +44,13 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
   try{await guest.getByText('Connected to the server.',{exact:true}).waitFor({timeout:20000});}catch(e){console.error('Polling diagnostics:',JSON.stringify({pollingResponses,rejectedUpgrades,diagnostics,errors}));throw e;}
   await guest.getByLabel('Nickname').fill('Not invited');await guest.getByRole('button',{name:'Join session'}).click();await guest.getByText('Invitation invalid, expired or joining is closed.',{exact:true}).waitFor();assert.ok(pollingResponses>0,'Expected successful HTTP polling responses');
   await guest.waitForTimeout(500);assert.ok(rejectedUpgrades>0,'Expected a real rejected WebSocket upgrade');
- await phone.goto(link);await phone.getByRole('heading',{name:'Join a session'}).waitFor();
+ // Follow a real cross-site top-level link. localhost and 127.0.0.1
+ // are distinct sites; the source is a synthetic page, not an external network.
+ const source='http://localhost:'+port+'/external-invitation';
+ await phone.route(source,r=>r.fulfill({contentType:'text/html',body:'<!doctype html><a href="'+link+'">Open invitation</a>'}));
+ await phone.goto(source);
+ await phone.getByRole('link',{name:'Open invitation'}).click();
+ await phone.getByRole('heading',{name:'Join a session'}).waitFor();
   await phone.getByText('Connected to the server.',{exact:true}).waitFor();
   await phone.getByLabel('Nickname').fill('Blue Fox');
   faultUntil=Date.now()+15000;await studentContext.setOffline(true);
