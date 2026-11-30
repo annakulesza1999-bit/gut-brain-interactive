@@ -9,7 +9,7 @@ permissions:
 jobs:
   soak:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,5 +18,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
-      - name: Two simultaneous classrooms for 120 seconds
+      - name: Two simultaneous classrooms for 30 minutes
+        env:
+          GM_SOAK_SECONDS: '1800'
         run: node --test test_lecture_soak.mjs
