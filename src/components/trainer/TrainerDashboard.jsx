@@ -11,13 +11,14 @@ export default function TrainerDashboard() {
     totalQuestions, 
     timerDuration, 
     speedBonusEnabled, 
-    startQuiz, 
+    startQuiz,closeSession,connected, 
     serverInfo,inviteToken,
     trainerName
   } = useQuiz();
 
   const [showQr, setShowQr] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [closing,setClosing]=useState(false),[closeError,setCloseError]=useState('');
 
   const joinUrl = `${new URL('/',serverInfo.joinUrl).href}?code=${encodeURIComponent(sessionCode)}${inviteToken?'#invite='+encodeURIComponent(inviteToken):''}`;
   const remoteUrl = `${serverInfo.joinUrl}?role=remote&session=${sessionCode}`;
@@ -216,12 +217,14 @@ export default function TrainerDashboard() {
 
           <button
             onClick={startQuiz}
-            disabled={participants.length === 0}
+            disabled={!connected||closing||!participants.some(p=>p.connected)}
             className="w-full flex items-center justify-center gap-3 py-4 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-black text-base shadow-xl shadow-emerald-500/20 transition-all duration-200 transform hover:scale-[1.02]"
           >
             <Play className="w-5 h-5 fill-current" />
             <span>Start session</span>
           </button>
+          <button type="button" disabled={closing||!connected} className="mt-3 p-2 text-sm underline disabled:opacity-50" onClick={async()=>{if(!confirm('Close this session permanently? All registered participants and session data will be removed.'))return;setClosing(true);setCloseError('');try{const result=await closeSession();if(!result.success)setCloseError(result.error);}finally{setClosing(false);}}}>{closing?'Closing…':'Close unused session'}</button>
+          {closeError&&<p role="alert" className="text-sm text-rose-700">{closeError}</p>}
         </div>
 
       </div>

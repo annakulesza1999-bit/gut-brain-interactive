@@ -60,5 +60,24 @@ test('production pilot fails closed and only admits authenticated sessions behin
  phones[0].disconnect();phones[0]=await connect(headers,'connect',['polling']);const again=await ack(phones[0],'join_session',{sessionCode,inviteToken,joinAttemptToken:attempt,nickname:'Tester 0'});assert.ok(again.success&&again.resumed);assert.equal(again.participant.id,originalId);assert.equal(again.participant.score,1);
  assert.ok(!(await ack(guest,'join_session',{sessionCode,inviteToken,joinAttemptToken:randomBytes(32).toString('hex'),nickname:'Tester 0'})).success);
  const arrived=once(phones[0],'participant_question');presenter.emit('next_question',{sessionCode,advance:true});await arrived;assert.ok((await Promise.all(phones.map(s=>ack(s,'submit_answer',{sessionCode,questionIndex:1,selectedOption:1})))).every(r=>r.success));let accidentalReveal=0;phones[0].on('answer_revealed',()=>accidentalReveal++);const next=once(phones[0],'participant_question');presenter.emit('next_question',{sessionCode,advance:true});const [end]=await next;assert.equal(end.index,2);assert.equal(accidentalReveal,0);assert.equal((await ack(phones[0],'get_session_state',{sessionCode})).participant.score,2);
- console.log('Verified restricted production startup, proxy policy and 30 authenticated clients using synthetic data, including silent scoring on skip.');
+ // Occupy both session slots. An unauthorized close cannot free either slot.
+ const secondHost=await connect(),thirdHost=await connect();
+ const second=await ack(secondHost,'create_session',{customQuestions:qs,presenterSecret:secret});assert.ok(second.success);
+ assert.equal((await ack(thirdHost,'create_session',{customQuestions:qs,presenterSecret:secret})).success,false);
+ assert.equal((await ack(phones[0],'close_session',{sessionCode,trainerToken:created.trainerToken})).success,false);
+ assert.equal((await ack(guest,'close_session',{sessionCode})).success,false);
+ assert.equal((await ack(secondHost,'close_session',{sessionCode,trainerToken:second.trainerToken})).success,false);
+ assert.equal((await ack(presenter,'close_session',{sessionCode,trainerToken:'wrong'})).success,false);
+ assert.equal((await ack(presenter,'get_session_state',{sessionCode})).success,true);
+ const closedNotice=once(phones[0],'sessions_cleared');
+ assert.equal((await ack(presenter,'close_session',{sessionCode,trainerToken:created.trainerToken})).success,true);
+ const [notice]=await closedNotice;assert.equal(notice.reason,'closed');assert.equal(notice.sessionCode,sessionCode);
+ assert.equal((await ack(phones[0],'get_session_state',{sessionCode,participantToken:again.participantToken})).success,false);
+ assert.equal((await ack(guest,'join_session',{sessionCode,inviteToken,nickname:'Old link'})).success,false);
+ assert.equal((await ack(secondHost,'get_session_state',{sessionCode:second.sessionCode})).success,true);
+ const third=await ack(thirdHost,'create_session',{customQuestions:qs,presenterSecret:secret});assert.ok(third.success);
+ // The original presenter can reuse the same socket after closure.
+ assert.equal((await ack(thirdHost,'close_session',{sessionCode:third.sessionCode,trainerToken:third.trainerToken})).success,true);
+ const fourth=await ack(presenter,'create_session',{customQuestions:qs,presenterSecret:secret});assert.ok(fourth.success);
+ console.log('Verified mixed connections, interrupted join recovery, secure closure, isolation and released session slots.');
 });

@@ -298,8 +298,9 @@ export function QuizProvider({ children }) {
       }
     };
 
-    const handleSessionsCleared = () => {
-      resetToHome();
+    const handleSessionsCleared = (data) => {
+      if(data?.sessionCode&&data.sessionCode!==sessionCode)return;
+      resetToHome();setErrorMessage(data?.reason==='closed'?'The presenter closed this session. Open a new invitation to join again.':'This session has expired. Ask the presenter for a new invitation.');
     };
 
     const handleTopicVisibilityChanged = ({ showTopic: st }) => {
@@ -558,7 +559,7 @@ export function QuizProvider({ children }) {
     setTrainerName('');
     setParticipantName('');
     setParticipantPhone('');
-    socket.emit('leave_session');
+    if(socket.connected)socket.emit('leave_session');
     setSessionCode('');
     setSessionStatus('ready');
     setCurrentQuestion(null);
@@ -575,6 +576,15 @@ export function QuizProvider({ children }) {
     localRemove('dw_participant_phone');
     localRemove('dw_session_code');
   }, [clearAnswerAttempt]);
+
+  const closeSession=useCallback(()=>new Promise(resolve=>{
+    if(role!=='trainer'||!sessionCode||!socket.connected)return resolve({success:false,error:'Reconnect to the session before closing it.'});
+    socket.timeout(10000).emit('close_session',{sessionCode,trainerToken:readToken('trainer',sessionCode)},(err,res)=>{
+      if(err){syncStateWithServer();return resolve({success:false,error:'Closure was not confirmed. Check the connection before trying again.'});}
+      if(!res?.success)return resolve(res||{success:false,error:'Could not close the session.'});
+      saveToken('trainer',sessionCode,'');resetToHome();resolve({success:true});
+    });
+  }),[role,sessionCode,resetToHome,syncStateWithServer]);
 
   const sendReaction = useCallback((emoji) => {
     if (!sessionCode || !emoji) return;
@@ -712,7 +722,7 @@ export function QuizProvider({ children }) {
       toggleQAAnswered,
       submitWordCloud,
       submitCurve,submitSpatial,
-      resetToHome,
+      resetToHome,closeSession,
       clearDatabase
     }}>
       {children}

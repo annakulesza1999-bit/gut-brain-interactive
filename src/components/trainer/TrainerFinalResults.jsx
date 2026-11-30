@@ -39,13 +39,14 @@ export default function TrainerFinalResults() {
     totalQuestions, 
     sessionCode, 
     restartQuiz, 
-    resetToHome,
+    closeSession,
     currentQuestion
   } = useQuiz();
 
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'class_graph' | 'categories' | 'participants'
   const [selectedParticipant, setSelectedParticipant] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [closing,setClosing]=useState(false),[closeError,setCloseError]=useState('');
 
   // Fire celebratory confetti on mount
   useEffect(() => {
@@ -140,19 +141,17 @@ export default function TrainerFinalResults() {
           </button>
 
           <button
-            onClick={() => {
-              if (confirm('Start a new quiz session?')) {
-                resetToHome();
-              }
-            }}
+            disabled={closing}
+            onClick={async()=>{if(closing||!confirm('Close this session permanently? Export any results you need first. Participants will no longer be able to view their results or rejoin.'))return;setClosing(true);setCloseError('');try{const result=await closeSession();if(!result.success)setCloseError(result.error);}finally{setClosing(false);}}}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-lg shadow-blue-500/20"
           >
             <PlusCircle className="w-3.5 h-3.5" />
-            <span>New Quiz</span>
+            <span>{closing?'Closing…':'Close session & start new'}</span>
           </button>
         </div>
       </div>
 
+      {closeError&&<p role="alert" className="text-sm text-rose-700">{closeError}</p>}
       {/* Summary KPI Cards Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 my-8">
         

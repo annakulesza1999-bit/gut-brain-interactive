@@ -84,7 +84,20 @@ try {
 // In-Memory Sessions Store (live running sessions)
 const sessions = new Map();
 const joinOrigin=pilot?.origin||'http://127.0.0.1:'+PORT;
-if(pilot){const sweep=setInterval(()=>{for(const [code,s] of sessions){if(!isExpired(s,Date.now(),pilot.lifetimeMs))continue;if(s.timerInterval)clearInterval(s.timerInterval);io.to(code).emit('sessions_cleared');for(const id of io.sockets.adapter.rooms.get(code)||[]){const member=io.sockets.sockets.get(id);if(member){delete member.data.pilotMembership;member.leave(code);}}sessions.delete(code);}},30000);sweep.unref();}
+// A closed session is deliberately not recoverable. Release all room memberships
+// and timers together, for either expiry or an authenticated presenter close.
+function disposeSession(session,reason,excludeSocket){
+ const code=session.code;
+ if(session.timerInterval)clearInterval(session.timerInterval);
+ session.timerInterval=null;sessions.delete(code);
+ const room=io.to(code);
+ (excludeSocket?room.except(excludeSocket):room).emit('sessions_cleared',{sessionCode:code,reason});
+ for(const member of io.sockets.sockets.values()){
+  if(member.data.pilotMembership?.code===code)delete member.data.pilotMembership;
+  if(member.rooms.has(code))member.leave(code);
+ }
+}
+if(pilot){const sweep=setInterval(()=>{for(const s of sessions.values())if(isExpired(s,Date.now(),pilot.lifetimeMs))disposeSession(s,'expired');},30000);sweep.unref();}
 function wrongMembership(socket,session,role){const m=socket.data.pilotMembership;return !!(pilot&&m&&(m.code!==session.code||m.role!==role));}
 const publicParticipant=p=>({id:p.id,name:p.name,phone:'',score:p.score,rank:p.currentRank,currentRank:p.currentRank,previousRank:p.previousRank,rankDelta:p.rankDelta,connected:p.connected});
 const publicLeaderboard=(session,ownId=null)=>[...session.participants].sort((a,b)=>b.score-a.score).map(p=>({...publicParticipant(p),...(p.id===ownId?{answers:p.answers}:{} )}));
@@ -1118,6 +1131,15 @@ io.on('connection', (socket) => {
     }
 
     if (callback) callback(payload);
+  });
+
+  // Only the currently attached presenter can permanently close their own session.
+  // Ordinary leave/disconnect remains non-destructive.
+  socket.on('close_session',({sessionCode,trainerToken}={},callback)=>{
+    const reply=typeof callback==='function'?callback:()=>{};
+    const session=sessions.get(sessionCode);
+    if(!session||session.trainerSocketId!==socket.id||!matchesToken(session.trainerToken,trainerToken))return reply({success:false,error:'Session not active or presenter authentication required.'});
+    disposeSession(session,'closed',socket.id);reply({success:true});
   });
 
   // Explicit leave removes membership without a reconnect race. Tokens can restore the same identity.

@@ -70,6 +70,9 @@ test('private pilot: actual presenter and independent phones, invite, nickname, 
  const finalHeading=host.getByRole('heading',{name:/Final Results & Performance Analytics/});await finalHeading.waitFor();assert.equal(await finalHeading.evaluate(e=>getComputedStyle(e).color),'rgb(3, 33, 56)');await host.getByText('Gut & Mind • Session',{exact:false}).waitFor();assert.equal(await host.getByText('Digi Warriors',{exact:false}).count(),0);
  const phoneHeading=phone.getByRole('heading',{level:1}).last();await phone.getByText('Personal session results',{exact:true}).waitFor();assert.equal(await phoneHeading.evaluate(e=>getComputedStyle(e).color),'rgb(0, 99, 166)');await phone.getByText('Gut & Mind - Performance Summary',{exact:true}).waitFor();await fitWidths('.gm-participant-content');
  await host.getByRole('button',{name:'Class Accuracy Curve'}).click();await host.getByRole('heading',{name:'Question-by-Question Class Accuracy'}).waitFor();await host.getByRole('button',{name:'Category Performance Analysis'}).click();await host.getByRole('heading',{name:'Performance by Technical Category'}).waitFor();
+ host.once('dialog',d=>d.accept());await host.getByRole('button',{name:'Close session & start new',exact:true}).click();
+ await host.getByRole('heading',{name:'My presentations'}).waitFor();
+ await phone.getByText('The presenter closed this session. Open a new invitation to join again.',{exact:true}).waitFor();
  assert.deepEqual(errors,[]);
  console.log('Verified actual browser invitation, presenter auth, start lock, score and reconnect.');
 });
